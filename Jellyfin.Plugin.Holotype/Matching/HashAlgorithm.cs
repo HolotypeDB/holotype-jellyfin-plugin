@@ -27,7 +27,7 @@ public sealed class HashAlgorithm
 
     public string Name { get; }
 
-    /// <summary>Gets how much is read at each end of a file.</summary>
+    /// <summary>Gets how much is read from the start of a file and, by oshash, from its end.</summary>
     public long ChunkBytes { get; }
 
     /// <summary>Gets the size below which a file has no fingerprint.</summary>
@@ -42,8 +42,8 @@ public sealed class HashAlgorithm
 
     public async Task<string?> HashFileAsync(string path, CancellationToken cancellationToken)
     {
-        // Two short reads, one at each end: no read-ahead buffer, no hint that
-        // the file will be read through.
+        // A short read at the start, and for oshash one at the end: no
+        // read-ahead buffer, no hint that the file will be read through.
         var stream = new FileStream(
             path,
             FileMode.Open,

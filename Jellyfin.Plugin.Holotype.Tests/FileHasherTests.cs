@@ -48,6 +48,50 @@ public class FileHasherTests
         }
     }
 
+    // Version 3: SHA-1 of the first MiB, whatever the file's size. The same
+    // vectors are asserted by the server.
+    [Theory]
+    [InlineData(0, 0x00, "3b71f43ff30f4b15b5cd85dd9e95ebc7e84eb5a3")]
+    [InlineData(0, 0xAB, "c79e0b3f447dfaecde63b51aa8cc6a80b7485707")]
+    [InlineData(3, 0, "9d4a07b141606cf1c54373230e895e684c654460")]
+    public async Task VersionThreeMatchesServerVectors(int patternSeed, int fill, string expected)
+    {
+        var head = patternSeed > 0 ? Pattern(1024 * 1024, (byte)patternSeed) : Filled(1024 * 1024, (byte)fill);
+        foreach (var size in new[] { 50L * 1024 * 1024, 4L * 1024 * 1024 * 1024 })
+        {
+            // Only the first MiB is read: the stream holds nothing else.
+            using var stream = new MemoryStream(head);
+            Assert.Equal(expected, await FileHasher.V3.HashAsync(stream, size, CancellationToken.None));
+        }
+    }
+
+    [Fact]
+    public async Task VersionThreeSkipsFilesUnder50Mib()
+    {
+        using var stream = new MemoryStream(new byte[1024 * 1024]);
+        Assert.Null(await FileHasher.V3.HashAsync(stream, (50L * 1024 * 1024) - 1, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task VersionThreeHashesFilesFromDisk()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using (var stream = File.OpenWrite(path))
+            {
+                stream.Write(Pattern(1024 * 1024, 3));
+                stream.SetLength(60L * 1024 * 1024); // the rest is not read
+            }
+
+            Assert.Equal("9d4a07b141606cf1c54373230e895e684c654460", await FileHasher.V3.HashFileAsync(path, CancellationToken.None));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public async Task HashesFilesFromDisk()
     {
@@ -122,19 +166,22 @@ public class FileHasherTests
     }
 
     [Fact]
-    public void VersionTwoStaysWhatItIsAndNewestComesFirst()
+    public void VersionsStayWhatTheyAreAndVersionTwoComesFirst()
     {
-        // Entries stored with hash_version 2 only match while version 2 keeps
-        // meaning exactly this.
+        // Entries stored with a hash_version only match while that version
+        // keeps meaning exactly this.
         Assert.Equal(2, FileHasher.V2.Version);
         Assert.Equal("oshash", FileHasher.V2.Name);
         Assert.Equal(64 * 1024, FileHasher.V2.ChunkBytes);
         Assert.Equal(128 * 1024, FileHasher.V2.MinFileBytes);
+        Assert.Equal(3, FileHasher.V3.Version);
+        Assert.Equal("sha1-head", FileHasher.V3.Name);
+        Assert.Equal(1024 * 1024, FileHasher.V3.ChunkBytes);
+        Assert.Equal(50 * 1024 * 1024, FileHasher.V3.MinFileBytes);
 
-        Assert.Contains(FileHasher.V2, FileHasher.Algorithms);
+        // Version 3 is only a fallback, after version 2.
         var versions = FileHasher.Algorithms.Select(a => a.Version).ToArray();
-        Assert.Equal(versions.OrderByDescending(v => v), versions);
-        Assert.Equal(versions.Distinct(), versions);
+        Assert.Equal(new[] { 2, 3 }, versions);
         Assert.DoesNotContain(1, versions); // the first algorithm is gone
     }
 

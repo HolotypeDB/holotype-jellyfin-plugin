@@ -18,8 +18,8 @@ namespace Jellyfin.Plugin.Holotype.Matching;
 
 /// <summary>
 /// Fingerprints local files and resolves them on the Holotype server.
-/// A file is tried with every known algorithm version, newest first, so
-/// entries the server stored with an older version still match.
+/// A file is tried with every known algorithm version in turn, in the order
+/// of <see cref="FileHasher.Algorithms"/>, until one matches.
 /// Never throws for an unreachable server or unreadable file: a failed lookup
 /// is simply "no match", so library scans carry on.
 /// </summary>
@@ -104,7 +104,13 @@ public class HashLookupService
         HashMatch? found = null;
         try
         {
-            var stored = await GetStoredVersionsAsync(baseUri, config.RequestTimeoutSeconds, cancellationToken).ConfigureAwait(false);
+            var file = new FileInfo(path);
+            if (!file.Exists)
+            {
+                throw new FileNotFoundException("the file does not exist", path);
+            }
+
+            var stored = await GetStoredVersionsAsync(baseUri, file.Length, config.RequestTimeoutSeconds, cancellationToken).ConfigureAwait(false);
             foreach (var algorithm in _algorithms)
             {
                 // No entry on the server was made with this version: do not read the file for it.
@@ -120,7 +126,7 @@ public class HashLookupService
                     continue;
                 }
 
-                // The newest fingerprint stands for the file unless an older one matches.
+                // The first fingerprint computed stands for the file unless a later one matches.
                 if (entry.Hash is null)
                 {
                     (entry.Hash, entry.HashVersion) = (hash, algorithm.Version);
@@ -199,12 +205,12 @@ public class HashLookupService
     /// <summary>
     /// Asks the server which algorithm versions it has entries for, so that a
     /// file is not read once per version when only one of them can match.
-    /// Returns null (try every version) when there is nothing to choose between
-    /// or the server cannot say.
+    /// Returns null (try every version) when there is nothing to choose between,
+    /// as for a file too small for all versions but one, or the server cannot say.
     /// </summary>
-    private async Task<HashSet<int>?> GetStoredVersionsAsync(Uri baseUri, int timeoutSeconds, CancellationToken cancellationToken)
+    private async Task<HashSet<int>?> GetStoredVersionsAsync(Uri baseUri, long fileSize, int timeoutSeconds, CancellationToken cancellationToken)
     {
-        if (_algorithms.Count < 2)
+        if (_algorithms.Count(a => fileSize >= a.MinFileBytes) < 2)
         {
             return null;
         }

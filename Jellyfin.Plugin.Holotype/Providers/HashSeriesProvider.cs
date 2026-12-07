@@ -58,7 +58,8 @@ public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
 
             var series = new Series();
             series.SetProviderId(MetadataProvider.Imdb, match.ImdbId);
-            if (_lookup.Configuration.UseServerTitle)
+            // An entry may come without a title, when the server knows only the IMDb id.
+            if (_lookup.Configuration.UseServerTitle && !string.IsNullOrEmpty(match.Title))
             {
                 series.Name = match.Title;
                 series.ProductionYear = match.Year;

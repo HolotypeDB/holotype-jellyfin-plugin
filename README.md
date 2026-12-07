@@ -6,8 +6,10 @@ Identify media files in Jellyfin by **what they are**, not by what they are call
 
 The plugin computes a fingerprint of each video file from its size and its first and
 last 64 KiB, and asks the [Holotype](https://holotype.info) database what the file
-is, so `clip_a.mkv` in `Untitled Folder` still becomes *Breaking Bad S02E01*. It asks
-the public database at https://api.holotype.info unless it is given a server of its own.
+is, so `clip_a.mkv` in `Untitled Folder` still becomes *Breaking Bad S02E01*. A file
+of over 50 MiB that this does not find is asked about once more by a second
+fingerprint, the SHA-1 of its first MiB. It asks the public database at
+https://api.holotype.info unless it is given a server of its own.
 
 Targets Jellyfin **12.4** (.NET 10).
 
@@ -113,14 +115,25 @@ no fingerprint. The implementation is checked against the file and the hash
 OpenSubtitles publishes for implementers (`breakdance.avi` → `8e245d9679d31e12`).
 Reading 128 KiB per file matters for libraries on slow or remote storage.
 
+Some of the database's entries have a second fingerprint instead, made elsewhere for
+files of over 50 MiB:
+
+```
+version 3 ("sha1-head") = hex40( SHA-1 of the first 1 MiB )
+```
+
+with nothing else in it, not even the size: two files that begin alike share it,
+which version 2 tells apart. So the plugin computes it, reading 1 MiB more, only for
+a file of over 50 MiB that version 2 does not find (`head -c 1048576 file | sha1sum`
+gives the same).
+
 Every stored fingerprint carries the version of the algorithm that produced it. The
-plugin knows every version the server may hold and tries them newest first, so
-entries stored with an older version keep matching; it asks the server which
-versions have entries and does not read a file for a version that has none. An
-algorithm is never edited in place: a new scheme is a new version, in the plugin and
-on the server alike. Version 1 (SHA-256 over the size and the first 5 MiB) was
-replaced before anything depended on it, and the plugin no longer computes it since
-1.1.
+plugin tries version 2 and then version 3, and stops at the first that finds the
+file; it asks the server which versions have entries and does not read a file for a
+version that has none. An algorithm is never edited in place: a new scheme is a new
+version, in the plugin and on the server alike. Version 1 (SHA-256 over the size and
+the first 5 MiB) was replaced before anything depended on it, and the plugin no
+longer computes it since 1.1.
 
 ## The API it uses
 
@@ -140,7 +153,9 @@ GET  /api/v1/info                       algorithms, current version, versions th
 ```
 
 `kind` is `movie` or `episode`. For an episode, `imdbId` and `title` are the
-**series'**.
+**series'**. `title` is empty when the server knows only the IMDb id; the plugin then
+leaves the item's name to the other metadata providers, even with *Use title and year
+from the Holotype server* on.
 
 ## Lookup log
 

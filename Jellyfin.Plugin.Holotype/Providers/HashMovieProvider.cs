@@ -44,7 +44,8 @@ public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
 
         var movie = new Movie();
         movie.SetProviderId(MetadataProvider.Imdb, match.ImdbId);
-        if (_lookup.Configuration.UseServerTitle)
+        // An entry may come without a title, when the server knows only the IMDb id.
+        if (_lookup.Configuration.UseServerTitle && !string.IsNullOrEmpty(match.Title))
         {
             movie.Name = match.Title;
             movie.ProductionYear = match.Year;

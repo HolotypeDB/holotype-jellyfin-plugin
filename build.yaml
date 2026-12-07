@@ -2,7 +2,7 @@
 # Packaging metadata for jprm (https://github.com/oddstr13/jellyfin-plugin-repository-manager)
 name: "Holotype"
 guid: "7c1a2f6e-4b0d-4e39-9a53-6c2f8d1b0e47"
-version: "1.5.0.0"
+version: "1.6.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Identify media by file fingerprint instead of file name"
@@ -16,6 +16,7 @@ owner: "HolotypeDB"
 artifacts:
   - "Jellyfin.Plugin.Holotype.dll"
 changelog: >
-  The public Holotype database is now asked at https://api.holotype.info,
-  without a server URL set. A server URL set in the plugin's settings is
-  used as before.
+  A file of over 50 MiB that the OpenSubtitles hash does not identify is
+  looked up once more by the SHA-1 of its first MiB (hash version 3), which
+  some of the database's entries have. A match the server has no title for
+  leaves the item's name alone, even with the server's titles in use.

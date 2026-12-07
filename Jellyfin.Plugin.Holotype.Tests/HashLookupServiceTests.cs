@@ -26,8 +26,8 @@ public sealed class HashLookupServiceTests : IDisposable
     private const string HelloV2 = HelloHash + "?v=2";
 
     // A stand-in for a later algorithm: every file hashes to the same value.
-    private static readonly string _v3Hash = new('3', 16);
-    private static readonly HashAlgorithm _v3 = new(3, "test3", 4, 0, (_, _, _) => Task.FromResult(_v3Hash));
+    private static readonly string _v4Hash = new('4', 16);
+    private static readonly HashAlgorithm _v4 = new(4, "test4", 4, 0, (_, _, _) => Task.FromResult(_v4Hash));
 
     private readonly string _dir = Directory.CreateTempSubdirectory("holotype-test-").FullName;
     private readonly FakeHandler _handler = new();
@@ -54,6 +54,20 @@ public sealed class HashLookupServiceTests : IDisposable
         var data = new byte[size];
         Encoding.UTF8.GetBytes(content).CopyTo(data, 0);
         File.WriteAllBytes(path, data);
+        return path;
+    }
+
+    // Writes a file of the given size that starts with the content and has
+    // nothing else written, so that a large one takes no disk space.
+    private string WriteSparseFile(string relative, string content, long size)
+    {
+        var path = Path.Combine(_dir, relative);
+        using (var stream = File.Create(path))
+        {
+            stream.Write(Encoding.UTF8.GetBytes(content));
+            stream.SetLength(size);
+        }
+
         return path;
     }
 
@@ -105,17 +119,17 @@ public sealed class HashLookupServiceTests : IDisposable
     [Fact]
     public async Task FallsBackToAnOlderAlgorithmVersion()
     {
-        // The database was filled before version 3 existed.
-        _handler.Info = """{"currentVersion":3,"storedVersions":[3,2]}""";
+        // The database was filled before version 4 existed.
+        _handler.Info = """{"currentVersion":4,"storedVersions":[4,2]}""";
         _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
-        var service = Service(_v3, FileHasher.V2);
+        var service = Service(_v4, FileHasher.V2);
         var path = WriteFile("movie.mkv");
 
         var match = await service.LookupFileAsync(path, CancellationToken.None);
         Assert.NotNull(match);
         Assert.Equal("tt0111161", match.ImdbId);
         Assert.Equal(2, match.HashVersion);
-        Assert.Equal(new[] { _v3Hash + "?v=3", HelloV2 }, LookupRequests()); // newest first
+        Assert.Equal(new[] { _v4Hash + "?v=4", HelloV2 }, LookupRequests()); // newest first
 
         // Both the miss and the hit are cached.
         await service.LookupFileAsync(path, CancellationToken.None);
@@ -125,13 +139,13 @@ public sealed class HashLookupServiceTests : IDisposable
     [Fact]
     public async Task NewestAlgorithmVersionWins()
     {
-        _handler.Info = """{"storedVersions":[3,2]}""";
-        _handler.Responses[_v3Hash + "?v=3"] = """{"hashVersion":3,"kind":"movie","imdbId":"tt0000003","title":"From Version Three"}""";
+        _handler.Info = """{"storedVersions":[4,2]}""";
+        _handler.Responses[_v4Hash + "?v=4"] = """{"hashVersion":4,"kind":"movie","imdbId":"tt0000004","title":"From Version Four"}""";
         _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
 
-        var match = await Service(_v3, FileHasher.V2).LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None);
-        Assert.Equal("tt0000003", match?.ImdbId);
-        Assert.Equal(new[] { _v3Hash + "?v=3" }, LookupRequests()); // the old version is not even computed
+        var match = await Service(_v4, FileHasher.V2).LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None);
+        Assert.Equal("tt0000004", match?.ImdbId);
+        Assert.Equal(new[] { _v4Hash + "?v=4" }, LookupRequests()); // the old version is not even computed
     }
 
     [Fact]
@@ -139,11 +153,11 @@ public sealed class HashLookupServiceTests : IDisposable
     {
         _handler.Info = """{"storedVersions":[2]}""";
         _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
-        var service = Service(_v3, FileHasher.V2);
+        var service = Service(_v4, FileHasher.V2);
 
         Assert.NotNull(await service.LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None));
         Assert.Null(await service.LookupFileAsync(WriteFile("other.mkv", "different"), CancellationToken.None));
-        Assert.DoesNotContain(LookupRequests(), r => r.EndsWith("?v=3", StringComparison.Ordinal));
+        Assert.DoesNotContain(LookupRequests(), r => r.EndsWith("?v=4", StringComparison.Ordinal));
         Assert.Single(_handler.Requests, r => r.EndsWith("/api/v1/info", StringComparison.Ordinal)); // asked once, then cached
     }
 
@@ -152,8 +166,59 @@ public sealed class HashLookupServiceTests : IDisposable
     {
         _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
 
-        Assert.NotNull(await Service(_v3, FileHasher.V2).LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None)); // info is a 404
-        Assert.Equal(new[] { _v3Hash + "?v=3", HelloV2 }, LookupRequests());
+        Assert.NotNull(await Service(_v4, FileHasher.V2).LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None)); // info is a 404
+        Assert.Equal(new[] { _v4Hash + "?v=4", HelloV2 }, LookupRequests());
+    }
+
+    [Fact]
+    public async Task LooksALargeFileUpWithVersionThreeWhenVersionTwoFindsNothing()
+    {
+        // Version 3 entries come from an imported list of files of over 50 MiB.
+        _handler.Info = """{"storedVersions":[3,2]}""";
+        var path = WriteSparseFile("film.avi", "hello world", 700L * 1024 * 1024);
+        var head = new byte[1024 * 1024];
+        using (var file = File.OpenRead(path))
+        {
+            file.ReadExactly(head);
+        }
+
+        var sha1 = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(head));
+        _handler.Responses[sha1 + "?v=3"] = """{"hash":"x","hashVersion":3,"kind":"movie","imdbId":"tt0111161","title":"","year":null}""";
+
+        var entry = await Service().LookupAsync(path, CancellationToken.None);
+        Assert.NotNull(entry?.Match);
+        Assert.Equal("tt0111161", entry.Match.ImdbId);
+        Assert.Equal((sha1, 3), (entry.Hash, entry.HashVersion));
+        var requests = LookupRequests();
+        Assert.Equal(2, requests.Length);
+        Assert.EndsWith("?v=2", requests[0], StringComparison.Ordinal); // version 2 first
+        Assert.Equal(sha1 + "?v=3", requests[1]);
+    }
+
+    [Fact]
+    public async Task SmallFilesAreNotLookedUpWithVersionThree()
+    {
+        // Under 50 MiB only version 2 applies: the server is not even asked
+        // which versions it has.
+        _handler.Info = """{"storedVersions":[3,2]}""";
+        var path = WriteSparseFile("clip.avi", "hello world", (50L * 1024 * 1024) - 1);
+
+        Assert.Null(await Service().LookupFileAsync(path, CancellationToken.None));
+        var request = Assert.Single(_handler.Requests);
+        Assert.EndsWith("?v=2", request, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ATitlelessMatchLeavesTheNameAlone()
+    {
+        // The server may know only the IMDb id of an entry.
+        _handler.Responses[HelloV2] = """{"kind":"movie","imdbId":"tt0111161","title":"","year":null}""";
+        _config.UseServerTitle = true;
+        var result = await new HashMovieProvider(Service()).GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
+
+        Assert.True(result.HasMetadata);
+        Assert.Equal("tt0111161", result.Item.GetProviderId(MetadataProvider.Imdb));
+        Assert.Null(result.Item.Name);
     }
 
     [Theory]

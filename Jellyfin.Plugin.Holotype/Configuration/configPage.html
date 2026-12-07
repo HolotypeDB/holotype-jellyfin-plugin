@@ -156,7 +156,7 @@
             function describeServer(entry) {
                 var m = entry.match;
                 if (entry.outcome === 'matched' && m) {
-                    return m.kind + ' ' + m.imdbId + ' "' + m.title + '"' + year(m.year) + numbers(m.season, m.episode, m.episodeEnd);
+                    return m.kind + ' ' + m.imdbId + (m.title ? ' "' + m.title + '"' : '') + year(m.year) + numbers(m.season, m.episode, m.episodeEnd);
                 }
                 if (entry.outcome === 'notFound') { return 'Unknown file'; }
                 if (entry.outcome === 'tooSmall') { return 'Not asked: too small to fingerprint'; }

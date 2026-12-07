@@ -285,7 +285,7 @@ public sealed class LookupLog
 
     private static string DescribeServer(LookupEntry entry) => entry.Outcome switch
     {
-        LookupOutcome.Matched when entry.Match is { } m => m.Kind + " " + m.ImdbId + " \"" + m.Title + "\"" + Year(m.Year) + Numbers(m.Season, m.Episode, m.EpisodeEnd),
+        LookupOutcome.Matched when entry.Match is { } m => m.Kind + " " + m.ImdbId + Quoted(m.Title) + Year(m.Year) + Numbers(m.Season, m.Episode, m.EpisodeEnd),
         LookupOutcome.NotFound => "unknown file",
         LookupOutcome.TooSmall => "not asked, the file is too small to fingerprint",
         _ => "not asked, " + entry.Error,
@@ -309,6 +309,9 @@ public sealed class LookupLog
         var id = isEpisode ? library.SeriesImdbId : library.ImdbId;
         return text + ", " + (id ?? (isEpisode ? "series without an IMDb id" : "no IMDb id"));
     }
+
+    // An entry may come without a title, when the server knows only the IMDb id.
+    private static string Quoted(string? title) => string.IsNullOrEmpty(title) ? string.Empty : " \"" + title + "\"";
 
     private static string Year(int? year) => year is null ? string.Empty : " (" + year.Value.ToString(CultureInfo.InvariantCulture) + ")";
 
