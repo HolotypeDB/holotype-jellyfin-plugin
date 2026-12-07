@@ -227,19 +227,6 @@ public sealed class HashLookupServiceTests : IDisposable
         Assert.EndsWith("?v=3", requests[1], StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task ATitlelessMatchLeavesTheNameAlone()
-    {
-        // The server may know only the IMDb id of an entry.
-        _handler.Responses[HelloV2] = """{"kind":"movie","imdbId":"tt0111161","title":"","year":null}""";
-        _config.UseServerTitle = true;
-        var result = await new HashMovieProvider(Service()).GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
-
-        Assert.True(result.HasMetadata);
-        Assert.Equal("tt0111161", result.Item.GetProviderId(MetadataProvider.Imdb));
-        Assert.Null(result.Item.Name);
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData("  ")]
@@ -260,21 +247,19 @@ public sealed class HashLookupServiceTests : IDisposable
         Assert.Empty(_handler.Requests);
     }
 
-    [Fact]
-    public async Task MovieProviderSetsImdbIdOnly()
+    [Theory]
+    [InlineData("""{"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994}""")]
+    [InlineData("""{"kind":"movie","imdbId":"tt0111161","title":"","year":null}""")] // the server may know only the IMDb id
+    public async Task MovieProviderSetsImdbIdOnly(string answer)
     {
-        _handler.Responses[HelloV2] = """{"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994}""";
-        var provider = new HashMovieProvider(Service());
-        var result = await provider.GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
+        _handler.Responses[HelloV2] = answer;
+        var result = await new HashMovieProvider(Service()).GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
 
         Assert.True(result.HasMetadata);
         Assert.Equal("tt0111161", result.Item.GetProviderId(MetadataProvider.Imdb));
+        Assert.Single(result.Item.ProviderIds);
         Assert.Null(result.Item.Name);
-
-        _config.UseServerTitle = true;
-        result = await provider.GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
-        Assert.Equal("Some Movie", result.Item.Name);
-        Assert.Equal(1994, result.Item.ProductionYear);
+        Assert.Null(result.Item.ProductionYear);
     }
 
     [Fact]
@@ -315,6 +300,9 @@ public sealed class HashLookupServiceTests : IDisposable
         var result = await provider.GetMetadata(info, null!, CancellationToken.None);
         Assert.True(result.HasMetadata);
         Assert.Equal("tt0903747", result.Item.GetProviderId(MetadataProvider.Imdb));
+        Assert.Single(result.Item.ProviderIds);
+        Assert.Null(result.Item.Name);
+        Assert.Null(result.Item.ProductionYear);
 
         _config.SeriesProbeFiles = 1; // only the unknown file is tried
         result = await provider.GetMetadata(info, null!, CancellationToken.None);

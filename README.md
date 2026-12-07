@@ -64,8 +64,8 @@ default, daily, if its schedule had been changed.
 Notes:
 
 - Keep an internet metadata provider (TMDb is built in) enabled: the plugin supplies
-  the identity, the provider supplies titles, artwork and descriptions. Enable *Use
-  title and year from the Holotype server* if you want the stored title to win.
+  only the identity (the IMDb id, and an episode's numbers), the provider supplies
+  titles, years, artwork and descriptions.
 - Jellyfin uses only the first metadata reader that returns something. The plugin
   sorts after NFO, so an existing `.nfo` file takes precedence; change the order under
   the library's *Metadata readers* if you prefer otherwise.
@@ -153,9 +153,9 @@ GET  /api/v1/info                       algorithms, current version, versions th
 ```
 
 `kind` is `movie` or `episode`. For an episode, `imdbId` and `title` are the
-**series'**. `title` is empty when the server knows only the IMDb id; the plugin then
-leaves the item's name to the other metadata providers, even with *Use title and year
-from the Holotype server* on.
+**series'**. `title` is empty when the server knows only the IMDb id. The plugin puts
+only the IMDb id, and an episode's numbers, on the item; `title` and `year` appear in
+its logs alone.
 
 ## Lookup log
 

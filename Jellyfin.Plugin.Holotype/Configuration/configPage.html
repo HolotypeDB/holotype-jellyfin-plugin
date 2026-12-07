@@ -33,16 +33,6 @@
                         the daily task refreshes no item. Below, the whole library can be checked the same way at once.
                     </div>
                 </div>
-                <div class="checkboxContainer checkboxContainer-withDescription">
-                    <label class="emby-checkbox-label">
-                        <input id="UseServerTitle" name="UseServerTitle" type="checkbox" is="emby-checkbox" />
-                        <span>Use title and year from the Holotype server</span>
-                    </label>
-                    <div class="fieldDescription checkboxFieldDescription">
-                        When off, only the IMDb id (and season/episode numbers) are taken from the match and the
-                        title comes from your metadata providers.
-                    </div>
-                </div>
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="SeriesProbeFiles">Files to try per series</label>
                     <input id="SeriesProbeFiles" name="SeriesProbeFiles" type="number" is="emby-input" min="1" max="20" />
@@ -331,7 +321,6 @@
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     page.querySelector('#ServerUrl').value = config.ServerUrl || '';
                     page.querySelector('#DryRun').checked = !!config.DryRun;
-                    page.querySelector('#UseServerTitle').checked = !!config.UseServerTitle;
                     page.querySelector('#SeriesProbeFiles').value = config.SeriesProbeFiles;
                     page.querySelector('#RequestTimeoutSeconds').value = config.RequestTimeoutSeconds;
                     page.querySelector('#WriteLookupLog').checked = config.WriteLookupLog !== false;
@@ -351,7 +340,6 @@
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     config.ServerUrl = page.querySelector('#ServerUrl').value.trim();
                     config.DryRun = page.querySelector('#DryRun').checked;
-                    config.UseServerTitle = page.querySelector('#UseServerTitle').checked;
                     config.SeriesProbeFiles = parseInt(page.querySelector('#SeriesProbeFiles').value, 10) || 3;
                     config.RequestTimeoutSeconds = parseInt(page.querySelector('#RequestTimeoutSeconds').value, 10) || 15;
                     config.WriteLookupLog = page.querySelector('#WriteLookupLog').checked;

@@ -13,7 +13,8 @@ namespace Jellyfin.Plugin.Holotype.Providers;
 
 /// <summary>
 /// Identifies a series folder through the hashes of the episode files in it:
-/// the first file known to the server names the series.
+/// the first file known to the server gives the series' IMDb id, and nothing
+/// else; the internet providers supply its title, year and the rest.
 /// </summary>
 public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
 {
@@ -58,13 +59,6 @@ public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
 
             var series = new Series();
             series.SetProviderId(MetadataProvider.Imdb, match.ImdbId);
-            // An entry may come without a title, when the server knows only the IMDb id.
-            if (_lookup.Configuration.UseServerTitle && !string.IsNullOrEmpty(match.Title))
-            {
-                series.Name = match.Title;
-                series.ProductionYear = match.Year;
-            }
-
             result.Item = series;
             result.HasMetadata = true;
             break;

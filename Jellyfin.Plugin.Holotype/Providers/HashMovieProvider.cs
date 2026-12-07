@@ -8,9 +8,10 @@ using MediaBrowser.Model.Entities;
 namespace Jellyfin.Plugin.Holotype.Providers;
 
 /// <summary>
-/// Supplies the IMDb id of a movie from its file hash. As a local metadata
-/// provider it runs before the internet providers, which then look the movie
-/// up by that id instead of searching by file name.
+/// Supplies the IMDb id of a movie from its file hash, and nothing else. As a
+/// local metadata provider it runs before the internet providers, which then
+/// look the movie up by that id instead of searching by file name, and supply
+/// its title, year and the rest in the library's language.
 /// </summary>
 public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
 {
@@ -44,13 +45,6 @@ public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
 
         var movie = new Movie();
         movie.SetProviderId(MetadataProvider.Imdb, match.ImdbId);
-        // An entry may come without a title, when the server knows only the IMDb id.
-        if (_lookup.Configuration.UseServerTitle && !string.IsNullOrEmpty(match.Title))
-        {
-            movie.Name = match.Title;
-            movie.ProductionYear = match.Year;
-        }
-
         result.Item = movie;
         result.HasMetadata = true;
         return result;

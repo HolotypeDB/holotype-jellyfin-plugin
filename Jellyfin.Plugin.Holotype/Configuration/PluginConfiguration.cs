@@ -24,14 +24,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool DryRun { get; set; }
 
-    /// <summary>
-    /// Gets or sets a value indicating whether the title and year stored on
-    /// the Holotype server are applied to matched items. Off by default so
-    /// that the regular metadata providers supply a title in the library's
-    /// language; the hash match then only contributes the IMDb id.
-    /// </summary>
-    public bool UseServerTitle { get; set; }
-
     /// <summary>Gets or sets how many video files of a series folder are tried when identifying the series.</summary>
     public int SeriesProbeFiles { get; set; } = 3;
 
