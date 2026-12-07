@@ -19,4 +19,6 @@ changelog: >
   A file of over 50 MiB that the OpenSubtitles hash does not identify is
   looked up once more by the SHA-1 of its first MiB (hash version 3), which
   some of the database's entries have. A match the server has no title for
-  leaves the item's name alone, even with the server's titles in use.
+  leaves the item's name alone, even with the server's titles in use. A
+  server that does not have version 3 yet finds nothing by it, without an
+  error.

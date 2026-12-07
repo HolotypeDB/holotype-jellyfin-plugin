@@ -209,6 +209,25 @@ public sealed class HashLookupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AServerThatRefusesVersionThreeHasNoMatchForIt()
+    {
+        // A server older than version 3 says neither which versions it has
+        // nor takes a fingerprint of 40 hex digits: the file is unknown to it,
+        // not an error.
+        var path = WriteSparseFile("film.avi", "hello world", 700L * 1024 * 1024);
+        _handler.Refused.Add("?v=3");
+
+        var entry = await Service().LookupAsync(path, CancellationToken.None);
+        Assert.NotNull(entry);
+        Assert.Null(entry.Match);
+        Assert.Equal(LookupOutcome.NotFound, entry.Outcome);
+        Assert.Equal(2, entry.HashVersion);
+        var requests = LookupRequests();
+        Assert.Equal(2, requests.Length);
+        Assert.EndsWith("?v=3", requests[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ATitlelessMatchLeavesTheNameAlone()
     {
         // The server may know only the IMDb id of an entry.
@@ -340,12 +359,20 @@ public sealed class HashLookupServiceTests : IDisposable
         /// <summary>Gets or sets the body of /api/v1/info; null answers 404.</summary>
         public string? Info { get; set; }
 
+        /// <summary>Gets the queries ("?v=3") answered 400, as a server answers a version it does not take.</summary>
+        public HashSet<string> Refused { get; } = new();
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request.RequestUri!.ToString());
             if (Fail)
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            }
+
+            if (Refused.Contains(request.RequestUri.Query))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
             }
 
             // Responses are keyed by "<hash>?v=<version>".

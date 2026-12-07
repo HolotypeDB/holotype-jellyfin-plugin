@@ -10,11 +10,11 @@
     "versions": [
       {
         "version": "1.6.0.0",
-        "changelog": "A file of over 50 MiB that the OpenSubtitles hash does not identify is looked up once more by the SHA-1 of its first MiB (hash version 3), which some of the database's entries have. A match the server has no title for leaves the item's name alone, even with the server's titles in use.",
+        "changelog": "A file of over 50 MiB that the OpenSubtitles hash does not identify is looked up once more by the SHA-1 of its first MiB (hash version 3), which some of the database's entries have. A match the server has no title for leaves the item's name alone, even with the server's titles in use. A server that does not have version 3 yet finds nothing by it, without an error.",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.6.0.0.zip",
-        "checksum": "c5b043fbce78fb749153f5850dcaccd6",
-        "timestamp": "2026-12-07T16:41:43Z"
+        "checksum": "c2a8dc9bc12c1a4d6ce7a67225445190",
+        "timestamp": "2026-12-07T17:02:52Z"
       },
       {
         "version": "1.5.0.0",

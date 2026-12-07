@@ -301,7 +301,9 @@ public class HashLookupService
                 timeout.Token)
             .ConfigureAwait(false);
 
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        // 400: the server does not take fingerprints of this version, as one
+        // older than the version does not. It has none of them either.
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
         {
             return null;
         }
