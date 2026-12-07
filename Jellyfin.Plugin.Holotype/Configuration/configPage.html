@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Holotype</title>
+</head>
+<body>
+<div id="HolotypeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="HolotypeConfigForm">
+                <div class="verticalSection">
+                    <h2 class="sectionTitle">Holotype</h2>
+                    <p>
+                        Files are identified by a hash of their size and their first and last 64&nbsp;KiB, looked
+                        up in the Holotype database. Enable the <em>Holotype</em> metadata reader in each library and
+                        keep an internet metadata provider enabled to fetch details for the matched IMDb id.
+                    </p>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="ServerUrl">Server URL</label>
+                    <input id="ServerUrl" name="ServerUrl" type="url" is="emby-input" placeholder="https://holotype.info" />
+                    <div class="fieldDescription">Leave empty to use the public database at https://holotype.info, or give the base URL of a Holotype server of your own, as reachable from the Jellyfin server.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="UseServerTitle" name="UseServerTitle" type="checkbox" is="emby-checkbox" />
+                        <span>Use title and year from the Holotype server</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">
+                        When off, only the IMDb id (and season/episode numbers) are taken from the match and the
+                        title comes from your metadata providers.
+                    </div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="SeriesProbeFiles">Files to try per series</label>
+                    <input id="SeriesProbeFiles" name="SeriesProbeFiles" type="number" is="emby-input" min="1" max="20" />
+                    <div class="fieldDescription">A series is identified through its episode files; this many are tried before giving up.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="RequestTimeoutSeconds">Request timeout (seconds)</label>
+                    <input id="RequestTimeoutSeconds" name="RequestTimeoutSeconds" type="number" is="emby-input" min="1" max="120" />
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="WriteLookupLog" name="WriteLookupLog" type="checkbox" is="emby-checkbox" />
+                        <span>Keep a lookup log</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">
+                        Records every file that is fingerprinted as a line of JSON, with its hash, what the server
+                        said of it and what the library had for it before, in <code>holotype/lookups-YYYY-MM.jsonl</code>
+                        in Jellyfin's data folder (in Docker usually <code>/config/data</code>), so that matching can be
+                        assessed later. Jellyfin's own log has a line per file either way.
+                    </div>
+                </div>
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span>Save</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '7c1a2f6e-4b0d-4e39-9a53-6c2f8d1b0e47';
+            var page = document.querySelector('#HolotypeConfigPage');
+
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    page.querySelector('#ServerUrl').value = config.ServerUrl || '';
+                    page.querySelector('#UseServerTitle').checked = !!config.UseServerTitle;
+                    page.querySelector('#SeriesProbeFiles').value = config.SeriesProbeFiles;
+                    page.querySelector('#RequestTimeoutSeconds').value = config.RequestTimeoutSeconds;
+                    page.querySelector('#WriteLookupLog').checked = config.WriteLookupLog !== false;
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+            page.querySelector('#HolotypeConfigForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    config.ServerUrl = page.querySelector('#ServerUrl').value.trim();
+                    config.UseServerTitle = page.querySelector('#UseServerTitle').checked;
+                    config.SeriesProbeFiles = parseInt(page.querySelector('#SeriesProbeFiles').value, 10) || 3;
+                    config.RequestTimeoutSeconds = parseInt(page.querySelector('#RequestTimeoutSeconds').value, 10) || 15;
+                    config.WriteLookupLog = page.querySelector('#WriteLookupLog').checked;
+                    ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                    });
+                });
+                return false;
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

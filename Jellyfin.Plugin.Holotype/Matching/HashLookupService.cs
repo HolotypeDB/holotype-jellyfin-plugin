@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.Holotype.Configuration;
+using MediaBrowser.Common.Net;
+using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.Holotype.Matching;
+
+/// <summary>
+/// Fingerprints local files and resolves them on the Holotype server.
+/// A file is tried with every known algorithm version, newest first, so
+/// entries the server stored with an older version still match.
+/// Never throws for an unreachable server or unreadable file: a failed lookup
+/// is simply "no match", so library scans carry on.
+/// </summary>
+public class HashLookupService
+{
+    // A series folder is probed through the same files its episodes are later
+    // matched by; short-lived caches avoid hashing and asking twice in a scan.
+    private static readonly TimeSpan _matchTtl = TimeSpan.FromMinutes(10);
+    private const int MaxCacheEntries = 5000;
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<HashLookupService> _logger;
+    private readonly Func<PluginConfiguration> _config;
+    private readonly IReadOnlyList<HashAlgorithm> _algorithms;
+    private readonly Func<string, LibraryRecord?> _library;
+    private readonly LookupLog? _lookupLog;
+    private readonly ConcurrentDictionary<(string Path, int Version), (long Size, DateTime Modified, string Hash)> _hashes = new();
+    private readonly ConcurrentDictionary<(int Version, string Hash), (DateTime Expires, HashMatch? Match)> _matches = new();
+    private (DateTime Expires, Uri Server, HashSet<int> Versions)? _storedVersions;
+
+    public HashLookupService(IHttpClientFactory httpClientFactory, ILogger<HashLookupService> logger, ILibraryManager libraryManager, LookupLog lookupLog)
+        : this(
+            httpClientFactory,
+            logger,
+            () => Plugin.Instance?.Configuration ?? new PluginConfiguration(),
+            FileHasher.Algorithms,
+            path => LibraryRecord.Of(libraryManager.FindByPath(path, false), libraryManager.GetItemById),
+            lookupLog)
+    {
+    }
+
+    internal HashLookupService(
+        IHttpClientFactory httpClientFactory,
+        ILogger<HashLookupService> logger,
+        Func<PluginConfiguration> config,
+        IReadOnlyList<HashAlgorithm> algorithms,
+        Func<string, LibraryRecord?>? library = null,
+        LookupLog? lookupLog = null)
+    {
+        _httpClientFactory = httpClientFactory;
+        _logger = logger;
+        _config = config;
+        _algorithms = algorithms;
+        _library = library ?? (_ => null);
+        _lookupLog = lookupLog;
+    }
+
+    /// <summary>Gets the current plugin configuration.</summary>
+    public PluginConfiguration Configuration => _config();
+
+    /// <summary>Returns what the given media file is, or null when unknown.</summary>
+    /// <param name="path">The media file.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="fresh">Ask the server even if an answer for this file is cached.</param>
+    /// <param name="purpose">What the file is looked up for, as the lookup log records it; see <see cref="LookupPurpose"/>.</param>
+    public async Task<HashMatch?> LookupFileAsync(string path, CancellationToken cancellationToken, bool fresh = false, string purpose = LookupPurpose.Movie)
+    {
+        var config = _config();
+        if (!TryGetBaseUri(config.GetServerUrl(), out var baseUri))
+        {
+            _logger.LogDebug("Holotype has no valid server URL configured; skipping {Path}", path);
+            return null;
+        }
+
+        // Every file that gets this far is recorded, however its lookup ends.
+        var entry = new LookupEntry { Path = path, Purpose = purpose };
+        HashMatch? found = null;
+        try
+        {
+            var stored = await GetStoredVersionsAsync(baseUri, config.RequestTimeoutSeconds, cancellationToken).ConfigureAwait(false);
+            foreach (var algorithm in _algorithms)
+            {
+                // No entry on the server was made with this version: do not read the file for it.
+                if (stored is not null && !stored.Contains(algorithm.Version))
+                {
+                    continue;
+                }
+
+                var (hash, size) = await GetHashAsync(path, algorithm, cancellationToken).ConfigureAwait(false);
+                entry.Size = size;
+                if (hash is null)
+                {
+                    continue;
+                }
+
+                // The newest fingerprint stands for the file unless an older one matches.
+                if (entry.Hash is null)
+                {
+                    (entry.Hash, entry.HashVersion) = (hash, algorithm.Version);
+                }
+
+                var (match, cached) = await ResolveAsync(baseUri, algorithm, hash, config.RequestTimeoutSeconds, fresh, cancellationToken).ConfigureAwait(false);
+                entry.Cached = cached;
+                if (match is not null)
+                {
+                    (entry.Hash, entry.HashVersion) = (hash, algorithm.Version);
+                    found = match;
+                    break;
+                }
+            }
+
+            entry.Outcome = found is not null ? LookupOutcome.Matched : entry.Hash is null ? LookupOutcome.TooSmall : LookupOutcome.NotFound;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (entry.Outcome, entry.Error) = (LookupOutcome.Unreadable, ex.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException
+                                   && !cancellationToken.IsCancellationRequested)
+        {
+            // Not cached: the server may be back for the next file.
+            (entry.Outcome, entry.Error) = (LookupOutcome.Failed, ex.Message);
+        }
+
+        Record(entry, found);
+        return found;
+    }
+
+    /// <summary>Adds what the library says of the file to a lookup and records it. Never throws.</summary>
+    private void Record(LookupEntry entry, HashMatch? match)
+    {
+        entry.Time = DateTime.UtcNow;
+        entry.Match = match;
+        try
+        {
+            entry.Library = _library(entry.Path);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug("Could not read the library's item for {Path}: {Message}", entry.Path, ex.Message);
+        }
+
+        entry.Verdict = LookupVerdict.Of(match, entry.Library);
+        if (_lookupLog is not null)
+        {
+            _lookupLog.Write(entry);
+        }
+        else if (match is not null)
+        {
+            _logger.LogInformation("Hash match for {Path}: {Kind} {ImdbId} \"{Title}\"", entry.Path, match.Kind, match.ImdbId, match.Title);
+        }
+    }
+
+    private async Task<(HashMatch? Match, bool Cached)> ResolveAsync(Uri baseUri, HashAlgorithm algorithm, string hash, int timeoutSeconds, bool fresh, CancellationToken cancellationToken)
+    {
+        var key = (algorithm.Version, hash);
+        if (!fresh && _matches.TryGetValue(key, out var cached) && cached.Expires > DateTime.UtcNow)
+        {
+            return (cached.Match, true);
+        }
+
+        var match = await QueryAsync(baseUri, algorithm, hash, timeoutSeconds, cancellationToken).ConfigureAwait(false);
+        if (_matches.Count >= MaxCacheEntries)
+        {
+            _matches.Clear();
+        }
+
+        _matches[key] = (DateTime.UtcNow + _matchTtl, match);
+        return (match, false);
+    }
+
+    /// <summary>
+    /// Asks the server which algorithm versions it has entries for, so that a
+    /// file is not read once per version when only one of them can match.
+    /// Returns null (try every version) when there is nothing to choose between
+    /// or the server cannot say.
+    /// </summary>
+    private async Task<HashSet<int>?> GetStoredVersionsAsync(Uri baseUri, int timeoutSeconds, CancellationToken cancellationToken)
+    {
+        if (_algorithms.Count < 2)
+        {
+            return null;
+        }
+
+        if (_storedVersions is { } known && known.Server == baseUri && known.Expires > DateTime.UtcNow)
+        {
+            return known.Versions;
+        }
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120)));
+            var client = _httpClientFactory.CreateClient(NamedClient.Default);
+            var info = await client.GetFromJsonAsync<ServerInfo>(new Uri(baseUri, "api/v1/info"), timeout.Token).ConfigureAwait(false);
+            if (info?.StoredVersions is null)
+            {
+                return null;
+            }
+
+            var versions = new HashSet<int>(info.StoredVersions);
+            _storedVersions = (DateTime.UtcNow + _matchTtl, baseUri, versions);
+            return versions;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException
+                                   && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogDebug("Could not read the server's stored hash versions: {Message}", ex.Message);
+            return null;
+        }
+    }
+
+    internal static bool TryGetBaseUri(string? serverUrl, out Uri baseUri)
+    {
+        baseUri = null!;
+        if (string.IsNullOrWhiteSpace(serverUrl)
+            || !Uri.TryCreate(serverUrl.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return false;
+        }
+
+        baseUri = uri;
+        return true;
+    }
+
+    /// <summary>Fingerprints a file, or returns null for one too small; with the file's size either way.</summary>
+    private async Task<(string? Hash, long Size)> GetHashAsync(string path, HashAlgorithm algorithm, CancellationToken cancellationToken)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists)
+        {
+            throw new FileNotFoundException("the file does not exist", path);
+        }
+
+        var (size, modified) = (file.Length, file.LastWriteTimeUtc);
+        var key = (path, algorithm.Version);
+        if (_hashes.TryGetValue(key, out var known) && known.Size == size && known.Modified == modified)
+        {
+            return (known.Hash, size);
+        }
+
+        var hash = await algorithm.HashFileAsync(path, cancellationToken).ConfigureAwait(false);
+        if (hash is null)
+        {
+            return (null, size);
+        }
+
+        if (_hashes.Count >= MaxCacheEntries)
+        {
+            _hashes.Clear();
+        }
+
+        _hashes[key] = (size, modified, hash);
+        return (hash, size);
+    }
+
+    private async Task<HashMatch?> QueryAsync(Uri baseUri, HashAlgorithm algorithm, string hash, int timeoutSeconds, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120)));
+
+        var client = _httpClientFactory.CreateClient(NamedClient.Default);
+        using var response = await client
+            .GetAsync(
+                new Uri(baseUri, "api/v1/lookup/" + hash + "?v=" + algorithm.Version.ToString(CultureInfo.InvariantCulture)),
+                HttpCompletionOption.ResponseHeadersRead,
+                timeout.Token)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var match = await response.Content.ReadFromJsonAsync<HashMatch>(timeout.Token).ConfigureAwait(false);
+        if (match is null || string.IsNullOrEmpty(match.ImdbId) || !new[] { HashMatch.KindMovie, HashMatch.KindEpisode }.Contains(match.Kind))
+        {
+            throw new System.Text.Json.JsonException("Unexpected lookup response.");
+        }
+
+        return match;
+    }
+
+    private sealed class ServerInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("storedVersions")]
+        public int[]? StoredVersions { get; set; }
+    }
+}

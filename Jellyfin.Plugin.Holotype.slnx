@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Jellyfin.Plugin.Holotype.Tests/Jellyfin.Plugin.Holotype.Tests.csproj" />
+  <Project Path="Jellyfin.Plugin.Holotype/Jellyfin.Plugin.Holotype.csproj" />
+</Solution>

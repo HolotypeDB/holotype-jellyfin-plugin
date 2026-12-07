@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.Holotype.Configuration;
+using Jellyfin.Plugin.Holotype.Matching;
+using Jellyfin.Plugin.Holotype.Providers;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.Holotype.Tests;
+
+public sealed class HashLookupServiceTests : IDisposable
+{
+    // The fingerprint of the file WriteFile makes of "hello world".
+    private const string HelloHash = "6f77206f6cd2d1da";
+    private const string HelloV2 = HelloHash + "?v=2";
+
+    // A stand-in for a later algorithm: every file hashes to the same value.
+    private static readonly string _v3Hash = new('3', 16);
+    private static readonly HashAlgorithm _v3 = new(3, "test3", 4, 0, (_, _, _) => Task.FromResult(_v3Hash));
+
+    private readonly string _dir = Directory.CreateTempSubdirectory("holotype-test-").FullName;
+    private readonly FakeHandler _handler = new();
+    private readonly PluginConfiguration _config = new() { ServerUrl = "http://hash.test:8080/" };
+
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    private HashLookupService Service(params HashAlgorithm[] algorithms) =>
+        new(
+            new FakeFactory(_handler),
+            NullLogger<HashLookupService>.Instance,
+            () => _config,
+            algorithms.Length > 0 ? algorithms : FileHasher.Algorithms);
+
+    private string[] LookupRequests() =>
+        _handler.Requests.Where(r => r.Contains("/lookup/", StringComparison.Ordinal)).Select(r => r[(r.LastIndexOf('/') + 1)..]).ToArray();
+
+    // Writes a file that starts with the content and is 128 KiB long, the
+    // smallest size that has a fingerprint.
+    private string WriteFile(string relative, string content = "hello world", int size = 128 * 1024)
+    {
+        var path = Path.Combine(_dir, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var data = new byte[size];
+        Encoding.UTF8.GetBytes(content).CopyTo(data, 0);
+        File.WriteAllBytes(path, data);
+        return path;
+    }
+
+    private static ItemInfo Info(MediaBrowser.Controller.Entities.BaseItem item) => new(item);
+
+    [Fact]
+    public async Task ResolvesAndCachesMatch()
+    {
+        _handler.Responses[HelloV2] = """{"hash":"x","hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994,"season":null,"episode":null,"episodeEnd":null,"extra":{"later":"properties"}}""";
+        var service = Service();
+        var path = WriteFile("movie.mkv");
+
+        var match = await service.LookupFileAsync(path, CancellationToken.None);
+        Assert.NotNull(match);
+        Assert.Equal("tt0111161", match.ImdbId);
+        Assert.Equal(1994, match.Year);
+        Assert.Equal(2, match.HashVersion);
+        // The algorithm version is part of the question; with a single known
+        // algorithm nothing else is asked.
+        Assert.Equal("http://hash.test:8080/api/v1/lookup/" + HelloHash + "?v=2", Assert.Single(_handler.Requests));
+
+        await service.LookupFileAsync(path, CancellationToken.None);
+        Assert.Single(_handler.Requests); // second lookup served from cache
+
+        await service.LookupFileAsync(path, CancellationToken.None, fresh: true);
+        Assert.Equal(2, _handler.Requests.Count); // unless a fresh answer is asked for
+    }
+
+    [Fact]
+    public async Task UnknownHashAndServerErrorsAreNoMatch()
+    {
+        var service = Service();
+        Assert.Null(await service.LookupFileAsync(WriteFile("unknown.mkv"), CancellationToken.None)); // 404
+
+        _handler.Fail = true;
+        Assert.Null(await service.LookupFileAsync(WriteFile("other.mkv", "different"), CancellationToken.None));
+        Assert.Null(await service.LookupFileAsync(Path.Combine(_dir, "missing.mkv"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FilesTooSmallForAFingerprintAreNotLookedUp()
+    {
+        var service = Service();
+        Assert.Null(await service.LookupFileAsync(WriteFile("tiny.mkv", size: (128 * 1024) - 1), CancellationToken.None));
+        Assert.Null(await service.LookupFileAsync(WriteFile("empty.mkv", string.Empty, 0), CancellationToken.None));
+        Assert.Empty(LookupRequests());
+    }
+
+    [Fact]
+    public async Task FallsBackToAnOlderAlgorithmVersion()
+    {
+        // The database was filled before version 3 existed.
+        _handler.Info = """{"currentVersion":3,"storedVersions":[3,2]}""";
+        _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
+        var service = Service(_v3, FileHasher.V2);
+        var path = WriteFile("movie.mkv");
+
+        var match = await service.LookupFileAsync(path, CancellationToken.None);
+        Assert.NotNull(match);
+        Assert.Equal("tt0111161", match.ImdbId);
+        Assert.Equal(2, match.HashVersion);
+        Assert.Equal(new[] { _v3Hash + "?v=3", HelloV2 }, LookupRequests()); // newest first
+
+        // Both the miss and the hit are cached.
+        await service.LookupFileAsync(path, CancellationToken.None);
+        Assert.Equal(2, LookupRequests().Length);
+    }
+
+    [Fact]
+    public async Task NewestAlgorithmVersionWins()
+    {
+        _handler.Info = """{"storedVersions":[3,2]}""";
+        _handler.Responses[_v3Hash + "?v=3"] = """{"hashVersion":3,"kind":"movie","imdbId":"tt0000003","title":"From Version Three"}""";
+        _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
+
+        var match = await Service(_v3, FileHasher.V2).LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None);
+        Assert.Equal("tt0000003", match?.ImdbId);
+        Assert.Equal(new[] { _v3Hash + "?v=3" }, LookupRequests()); // the old version is not even computed
+    }
+
+    [Fact]
+    public async Task SkipsAlgorithmVersionsTheServerHasNoEntriesFor()
+    {
+        _handler.Info = """{"storedVersions":[2]}""";
+        _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
+        var service = Service(_v3, FileHasher.V2);
+
+        Assert.NotNull(await service.LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None));
+        Assert.Null(await service.LookupFileAsync(WriteFile("other.mkv", "different"), CancellationToken.None));
+        Assert.DoesNotContain(LookupRequests(), r => r.EndsWith("?v=3", StringComparison.Ordinal));
+        Assert.Single(_handler.Requests, r => r.EndsWith("/api/v1/info", StringComparison.Ordinal)); // asked once, then cached
+    }
+
+    [Fact]
+    public async Task TriesEveryAlgorithmVersionWhenTheServerCannotSayWhatItStores()
+    {
+        _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
+
+        Assert.NotNull(await Service(_v3, FileHasher.V2).LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None)); // info is a 404
+        Assert.Equal(new[] { _v3Hash + "?v=3", HelloV2 }, LookupRequests());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task AsksThePublicDatabaseWithoutAServerUrl(string url)
+    {
+        _config.ServerUrl = url;
+        await Service().LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None);
+        Assert.Equal("https://holotype.info/api/v1/lookup/" + HelloV2, Assert.Single(_handler.Requests));
+    }
+
+    [Theory]
+    [InlineData("not a url")]
+    [InlineData("ftp://host/")]
+    public async Task DoesNothingWithAnInvalidServerUrl(string url)
+    {
+        _config.ServerUrl = url;
+        Assert.Null(await Service().LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None));
+        Assert.Empty(_handler.Requests);
+    }
+
+    [Fact]
+    public async Task MovieProviderSetsImdbIdOnly()
+    {
+        _handler.Responses[HelloV2] = """{"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994}""";
+        var provider = new HashMovieProvider(Service());
+        var result = await provider.GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
+
+        Assert.True(result.HasMetadata);
+        Assert.Equal("tt0111161", result.Item.GetProviderId(MetadataProvider.Imdb));
+        Assert.Null(result.Item.Name);
+
+        _config.UseServerTitle = true;
+        result = await provider.GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
+        Assert.Equal("Some Movie", result.Item.Name);
+        Assert.Equal(1994, result.Item.ProductionYear);
+    }
+
+    [Fact]
+    public async Task MovieProviderIgnoresEpisodeMatches()
+    {
+        _handler.Responses[HelloV2] = """{"kind":"episode","imdbId":"tt0903747","title":"Some Show","season":1,"episode":2}""";
+        var result = await new HashMovieProvider(Service()).GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
+        Assert.False(result.HasMetadata);
+    }
+
+    [Fact]
+    public async Task EpisodeProviderSetsNumbersButNotTheSeriesId()
+    {
+        _handler.Responses[HelloV2] = """{"kind":"episode","imdbId":"tt0903747","title":"Some Show","season":2,"episode":5,"episodeEnd":6}""";
+        var result = await new HashEpisodeProvider(Service(), null).GetMetadata(Info(new Episode { Path = WriteFile("e.mkv") }), null!, CancellationToken.None);
+
+        Assert.True(result.HasMetadata);
+        Assert.Equal(2, result.Item.ParentIndexNumber);
+        Assert.Equal(5, result.Item.IndexNumber);
+        Assert.Equal(6, result.Item.IndexNumberEnd);
+        Assert.Empty(result.Item.ProviderIds);
+    }
+
+    [Fact]
+    public async Task SeriesProviderIdentifiesFolderThroughItsEpisodes()
+    {
+        WriteFile("Show/Season 1/a-unknown.mkv", "unknown content");
+        WriteFile("Show/Season 1/b-known.mkv");
+        WriteFile("Show/Season 1/b-known.sample.mkv");
+        WriteFile("Show/Season 1/b-known.srt");
+        _handler.Responses[HelloV2] = """{"kind":"episode","imdbId":"tt0903747","title":"Some Show","year":2008,"season":1,"episode":2}""";
+
+        var files = HashSeriesProvider.FindEpisodeFiles(Path.Combine(_dir, "Show"));
+        Assert.Equal(new[] { "a-unknown.mkv", "b-known.mkv" }, files.Select(Path.GetFileName));
+
+        var provider = new HashSeriesProvider(Service());
+        var info = Info(new Series { Path = Path.Combine(_dir, "Show") });
+        var result = await provider.GetMetadata(info, null!, CancellationToken.None);
+        Assert.True(result.HasMetadata);
+        Assert.Equal("tt0903747", result.Item.GetProviderId(MetadataProvider.Imdb));
+
+        _config.SeriesProbeFiles = 1; // only the unknown file is tried
+        result = await provider.GetMetadata(info, null!, CancellationToken.None);
+        Assert.False(result.HasMetadata);
+    }
+
+    private sealed class FakeFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        public Dictionary<string, string> Responses { get; } = new();
+
+        public List<string> Requests { get; } = new();
+
+        public bool Fail { get; set; }
+
+        /// <summary>Gets or sets the body of /api/v1/info; null answers 404.</summary>
+        public string? Info { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!.ToString());
+            if (Fail)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            }
+
+            // Responses are keyed by "<hash>?v=<version>".
+            var key = request.RequestUri.Segments[^1] + request.RequestUri.Query;
+            string? json = null;
+            var found = key == "info" ? (json = Info) is not null : Responses.TryGetValue(key, out json);
+            return Task.FromResult(found
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json!, Encoding.UTF8, "application/json") }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+}
