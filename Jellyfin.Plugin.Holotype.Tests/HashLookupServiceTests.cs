@@ -237,6 +237,28 @@ public sealed class HashLookupServiceTests : IDisposable
         Assert.False(result.HasMetadata);
     }
 
+    [Fact]
+    public async Task InADryRunTheReadersLookUpButReturnNothing()
+    {
+        _config.DryRun = true;
+        _handler.Responses[HelloV2] = """{"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994}""";
+        var movie = await new HashMovieProvider(Service()).GetMetadata(Info(new Movie { Path = WriteFile("m.mkv") }), null!, CancellationToken.None);
+        Assert.False(movie.HasMetadata);
+        Assert.Single(LookupRequests()); // asked all the same
+
+        _handler.Responses[HelloV2] = """{"kind":"episode","imdbId":"tt0903747","title":"Some Show","season":2,"episode":5}""";
+        var episode = await new HashEpisodeProvider(Service(), null).GetMetadata(Info(new Episode { Path = WriteFile("e.mkv") }), null!, CancellationToken.None);
+        Assert.False(episode.HasMetadata);
+
+        WriteFile("Show/Season 1/e01.mkv");
+        var series = await new HashSeriesProvider(Service()).GetMetadata(Info(new Series { Path = Path.Combine(_dir, "Show") }), null!, CancellationToken.None);
+        Assert.False(series.HasMetadata);
+        Assert.Equal(3, LookupRequests().Length);
+
+        _config.DryRun = false;
+        Assert.True((await new HashEpisodeProvider(Service(), null).GetMetadata(Info(new Episode { Path = WriteFile("e.mkv") }), null!, CancellationToken.None)).HasMetadata);
+    }
+
     private sealed class FakeFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);

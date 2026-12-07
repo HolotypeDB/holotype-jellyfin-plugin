@@ -36,7 +36,8 @@ public class HashEpisodeProvider : ILocalMetadataProvider<Episode>, IHasOrder
         }
 
         var match = await _lookup.LookupFileAsync(info.Path, cancellationToken, purpose: LookupPurpose.Episode).ConfigureAwait(false);
-        if (match is null || match.Kind != HashMatch.KindEpisode || match.Season is null || match.Episode is null)
+        // In dry run mode the match is only recorded, as the lookup was.
+        if (match is null || match.Kind != HashMatch.KindEpisode || match.Season is null || match.Episode is null || _lookup.DryRun)
         {
             return result;
         }

@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- For every project here: the build does not ask git about the commit. The SDK's Source Link
+       cannot read the SHA-256 commit ids of this repository and fails the build, and the plugin
+       needs no link to its source; it also keeps the commit out of what is built. -->
+  <PropertyGroup>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+
+</Project>

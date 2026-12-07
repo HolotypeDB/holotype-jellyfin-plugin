@@ -36,7 +36,8 @@ public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
         }
 
         var match = await _lookup.LookupFileAsync(info.Path, cancellationToken, purpose: LookupPurpose.Movie).ConfigureAwait(false);
-        if (match is null || match.Kind != HashMatch.KindMovie)
+        // In dry run mode the match is only recorded, as the lookup was.
+        if (match is null || match.Kind != HashMatch.KindMovie || _lookup.DryRun)
         {
             return result;
         }

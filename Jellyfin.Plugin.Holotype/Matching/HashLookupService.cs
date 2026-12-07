@@ -70,12 +70,27 @@ public class HashLookupService
     /// <summary>Gets the current plugin configuration.</summary>
     public PluginConfiguration Configuration => _config();
 
+    /// <summary>Gets a value indicating whether matches are only recorded, not put in the library.</summary>
+    public bool DryRun => _config().DryRun;
+
     /// <summary>Returns what the given media file is, or null when unknown.</summary>
     /// <param name="path">The media file.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <param name="fresh">Ask the server even if an answer for this file is cached.</param>
     /// <param name="purpose">What the file is looked up for, as the lookup log records it; see <see cref="LookupPurpose"/>.</param>
     public async Task<HashMatch?> LookupFileAsync(string path, CancellationToken cancellationToken, bool fresh = false, string purpose = LookupPurpose.Movie)
+        => (await LookupAsync(path, cancellationToken, fresh, purpose).ConfigureAwait(false))?.Match;
+
+    /// <summary>
+    /// Looks a file up and returns the whole record of it, as the lookup log
+    /// keeps it, or null when no valid server URL is set.
+    /// </summary>
+    /// <param name="path">The media file.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="fresh">Ask the server even if an answer for this file is cached.</param>
+    /// <param name="purpose">What the file is looked up for; see <see cref="LookupPurpose"/>.</param>
+    /// <param name="dryRun">The caller changes nothing whatever the answer, in dry run mode or not.</param>
+    internal async Task<LookupEntry?> LookupAsync(string path, CancellationToken cancellationToken, bool fresh = false, string purpose = LookupPurpose.Movie, bool dryRun = false)
     {
         var config = _config();
         if (!TryGetBaseUri(config.GetServerUrl(), out var baseUri))
@@ -85,7 +100,7 @@ public class HashLookupService
         }
 
         // Every file that gets this far is recorded, however its lookup ends.
-        var entry = new LookupEntry { Path = path, Purpose = purpose };
+        var entry = new LookupEntry { Path = path, Purpose = purpose, DryRun = dryRun || config.DryRun ? true : null };
         HashMatch? found = null;
         try
         {
@@ -135,7 +150,7 @@ public class HashLookupService
         }
 
         Record(entry, found);
-        return found;
+        return entry;
     }
 
     /// <summary>Adds what the library says of the file to a lookup and records it. Never throws.</summary>

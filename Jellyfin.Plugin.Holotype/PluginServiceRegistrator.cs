@@ -12,5 +12,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<LookupLog>();
         serviceCollection.AddSingleton<HashLookupService>();
         serviceCollection.AddSingleton<MatchRefresher>();
+        serviceCollection.AddSingleton<ReportStore>();
     }
 }

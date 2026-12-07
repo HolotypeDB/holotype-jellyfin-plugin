@@ -8,12 +8,14 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Holotype.Api;
 using Jellyfin.Plugin.Holotype.Configuration;
 using Jellyfin.Plugin.Holotype.Matching;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Model.Entities;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -279,6 +281,97 @@ public sealed class LookupLogTests : IDisposable
         var files = Enumerable.Range(0, 40).Select(i => WriteFile($"m{i}.mkv")).ToArray();
         await Task.WhenAll(files.Select(f => Task.Run(() => service.LookupFileAsync(f, CancellationToken.None, fresh: true))));
         Assert.Equal(files.Order(), Entries().Select(e => e.GetProperty("path").GetString()).Order());
+    }
+
+    [Fact]
+    public async Task DryRunLookupsAreMarked()
+    {
+        _responses[HelloHash] = """{"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994}""";
+        var path = WriteFile("m.mkv");
+        var service = Service();
+
+        _config.DryRun = true;
+        Assert.NotNull(await service.LookupFileAsync(path, CancellationToken.None)); // the answer is still there
+        _config.DryRun = false;
+        await service.LookupFileAsync(path, CancellationToken.None);
+
+        var entries = Entries();
+        Assert.True(entries[0].GetProperty("dryRun").GetBoolean());
+        Assert.False(entries[1].TryGetProperty("dryRun", out _));
+        var lines = _logger.Lines.Where(l => l.Message.StartsWith("Hash lookup", StringComparison.Ordinal)).ToList();
+        Assert.Contains("for the movie reader, dry run: nothing changed) | server: movie tt0111161", lines[0].Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("dry run", lines[1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheReportListsHowEveryFileWouldBeIdentified()
+    {
+        _responses[HelloHash] = """{"kind":"movie","imdbId":"tt0111161","title":"The Shawshank Redemption","year":1994}""";
+        var known = WriteFile("a-known.mkv");
+        var unknown = WriteFile("b-unknown.mkv", "unknown");
+        var tiny = WriteFile("c-tiny.mkv", size: 1000);
+        var missing = Path.Combine(_dir, "d-missing.mkv");
+        _library[known] = new LibraryRecord { Type = "movie", Name = "Rita Hayworth", ImdbId = "tt0000002" };
+
+        var report = await IdentificationReport.BuildAsync(Service(), new[] { known, unknown, tiny, missing }, new SyncProgress(_ => { }), CancellationToken.None);
+
+        Assert.True(report.Complete);
+        Assert.Equal(4, report.Files);
+        Assert.Equal("http://hash.test:8080/", report.Server);
+        Assert.Equal(new[] { known, unknown, tiny, missing }, report.Entries.Select(e => e.Path));
+        Assert.All(report.Entries, e => Assert.Equal((LookupPurpose.Report, true), (e.Purpose, e.DryRun)));
+        Assert.Equal(
+            new Dictionary<string, int> { ["matched"] = 1, ["notFound"] = 1, ["tooSmall"] = 1, ["unreadable"] = 1 },
+            report.Outcomes);
+        Assert.Equal(new Dictionary<string, int> { ["different"] = 1 }, report.Verdicts);
+        Assert.Equal("tt0000002", report.Entries[0].Library!.ImdbId);
+        Assert.Equal(
+            "4 of 4 files looked up: 1 known (0 as the library has them, 0 new to it, 1 different from it), 1 unknown, 2 not asked",
+            ReportStore.Summary(report));
+
+        // Every lookup is in the lookup log as well, marked as changing nothing.
+        Assert.Equal(4, Entries().Count(e => e.GetProperty("purpose").GetString() == "report" && e.GetProperty("dryRun").GetBoolean()));
+        Assert.Contains(_logger.Lines, l => l.Message.Contains("for the task that identifies every file, dry run: nothing changed", StringComparison.Ordinal));
+
+        // Kept for the settings page, and served to it.
+        var store = new ReportStore(LogDir);
+        var controller = new ReportController(store);
+        Assert.IsType<NotFoundResult>(controller.GetReport());
+        store.Save(report);
+        var kept = store.Load()!;
+        Assert.Equal(report.Outcomes, kept.Outcomes);
+        Assert.Equal("The Shawshank Redemption", kept.Entries[0].Match!.Title);
+        Assert.False(File.Exists(store.FilePath + ".tmp"));
+        var served = Assert.IsType<PhysicalFileResult>(controller.GetReport());
+        Assert.Equal((store.FilePath, "application/json"), (served.FileName, served.ContentType));
+    }
+
+    [Fact]
+    public async Task TheReportEndsWhereTheTaskWasStopped()
+    {
+        var files = new[] { WriteFile("a.mkv", "a"), WriteFile("b.mkv", "b"), WriteFile("c.mkv", "c") };
+        using var stop = new CancellationTokenSource();
+
+        var report = await IdentificationReport.BuildAsync(Service(), files, new SyncProgress(_ => stop.Cancel()), stop.Token);
+
+        Assert.False(report.Complete);
+        Assert.Equal(3, report.Files);
+        Assert.Equal(files[0], Assert.Single(report.Entries).Path);
+        Assert.StartsWith("1 of 3 files looked up (stopped before the end): ", ReportStore.Summary(report), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheReportNeedsAValidServer()
+    {
+        _config.ServerUrl = "not a url";
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => IdentificationReport.BuildAsync(Service(), new[] { WriteFile("a.mkv") }, new SyncProgress(_ => { }), CancellationToken.None));
+    }
+
+    // Reports at once, where Progress<T> would post to the thread pool.
+    private sealed class SyncProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
     }
 
     private sealed class Factory(LookupLogTests test) : IHttpClientFactory

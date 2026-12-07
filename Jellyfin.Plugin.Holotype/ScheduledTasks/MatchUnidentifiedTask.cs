@@ -41,7 +41,7 @@ public class MatchUnidentifiedTask : IScheduledTask
     public string Key => "HolotypeMatchUnidentified";
 
     public string Description =>
-        "Checks movies and series without an IMDb id, and episodes without an episode number, against the Holotype server and refreshes the ones it knows.";
+        "Checks movies and series without an IMDb id, and episodes without an episode number, against the Holotype server and refreshes the ones it knows. In dry run mode it only records what it finds.";
 
     public string Category => "Library";
 
@@ -69,6 +69,8 @@ public class MatchUnidentifiedTask : IScheduledTask
             Recursive = true,
         }).Where(e => e.IndexNumber is null)).ToList();
 
+        // Read once: a run is either a dry run or not, whatever the settings say meanwhile.
+        var dryRun = _lookup.DryRun;
         var matched = 0;
         for (var i = 0; i < candidates.Count; i++)
         {
@@ -76,8 +78,8 @@ public class MatchUnidentifiedTask : IScheduledTask
             var item = candidates[i];
             if (!string.IsNullOrEmpty(item.Path) && !item.IsLocked)
             {
-                var match = await FindMatchAsync(item, cancellationToken).ConfigureAwait(false);
-                if (match is not null && _refresher.ApplyAndRefresh(item, match))
+                var match = await FindMatchAsync(item, dryRun, cancellationToken).ConfigureAwait(false);
+                if (match is not null && (dryRun || _refresher.ApplyAndRefresh(item, match)))
                 {
                     matched++;
                 }
@@ -86,10 +88,17 @@ public class MatchUnidentifiedTask : IScheduledTask
             progress.Report(100.0 * (i + 1) / candidates.Count);
         }
 
-        _logger.LogInformation("Holotype checked {Count} unidentified items and matched {Matched}", candidates.Count, matched);
+        if (dryRun)
+        {
+            _logger.LogInformation("Holotype checked {Count} unidentified items and would match {Matched}; dry run, nothing changed", candidates.Count, matched);
+        }
+        else
+        {
+            _logger.LogInformation("Holotype checked {Count} unidentified items and matched {Matched}", candidates.Count, matched);
+        }
     }
 
-    private async Task<HashMatch?> FindMatchAsync(BaseItem item, CancellationToken cancellationToken)
+    private async Task<HashMatch?> FindMatchAsync(BaseItem item, bool dryRun, CancellationToken cancellationToken)
     {
         switch (item)
         {
@@ -97,7 +106,7 @@ public class MatchUnidentifiedTask : IScheduledTask
                 var probes = Math.Clamp(_lookup.Configuration.SeriesProbeFiles, 1, 20);
                 foreach (var file in HashSeriesProvider.FindEpisodeFiles(item.Path).Take(probes))
                 {
-                    var found = await _lookup.LookupFileAsync(file, cancellationToken, fresh: true, purpose: LookupPurpose.Task).ConfigureAwait(false);
+                    var found = (await _lookup.LookupAsync(file, cancellationToken, fresh: true, purpose: LookupPurpose.Task, dryRun: dryRun).ConfigureAwait(false))?.Match;
                     if (found?.Kind == HashMatch.KindEpisode)
                     {
                         return found;
@@ -107,7 +116,7 @@ public class MatchUnidentifiedTask : IScheduledTask
                 return null;
 
             case Video { VideoType: VideoType.VideoFile } video:
-                var match = await _lookup.LookupFileAsync(video.Path, cancellationToken, fresh: true, purpose: LookupPurpose.Task).ConfigureAwait(false);
+                var match = (await _lookup.LookupAsync(video.Path, cancellationToken, fresh: true, purpose: LookupPurpose.Task, dryRun: dryRun).ConfigureAwait(false))?.Match;
                 var wanted = item is Movie ? HashMatch.KindMovie : HashMatch.KindEpisode;
                 return match?.Kind == wanted && (item is Movie || (match.Season is not null && match.Episode is not null)) ? match : null;
 

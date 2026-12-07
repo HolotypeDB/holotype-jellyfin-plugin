@@ -18,6 +18,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public string GetServerUrl() => string.IsNullOrWhiteSpace(ServerUrl) ? PublicServerUrl : ServerUrl;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the plugin only looks files up
+    /// and records what it finds, without changing anything in the library:
+    /// its metadata readers return nothing and no item is refreshed for a match.
+    /// </summary>
+    public bool DryRun { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the title and year stored on
     /// the Holotype server are applied to matched items. Off by default so
     /// that the regular metadata providers supply a title in the library's

@@ -69,6 +69,33 @@ Notes:
 - Only the fingerprint is sent to the server, never the file's name, path or
   contents.
 
+## Dry run, and how every file would be identified
+
+To see what the plugin would do before it touches the library:
+
+- **Dry run** (*Dry run: change nothing in the library* in the plugin's settings).
+  Files are still fingerprinted and looked up during scans and by the daily task, and
+  every answer is recorded in Jellyfin's log and the lookup log, marked as a dry run,
+  but nothing reaches the library: the metadata readers return nothing, no episode is
+  refreshed a second time, and the daily task applies no match.
+- **Identify every file, changing nothing.** A scheduled task (under *Dashboard →
+  Scheduled tasks → Library*, or the *Identify every file now* button on the plugin's
+  settings page) looks every movie and episode file of the library up, with dry run on
+  or off, and changes nothing. It runs only when started. The settings page then lists
+  each file with what the library has for it, what Holotype says, and the result:
+  `same`, `new` or `different` for a match (as `verdict` below), otherwise why there
+  is none. The list can be filtered by result and downloaded as CSV, every field
+  included; Jellyfin's log gets a summary line:
+
+  ```
+  Holotype identified the library's files, changing nothing: 1200 of 1200 files looked up: 950 known (870 as the library has them, 60 new to it, 20 different from it), 230 unknown, 20 not asked. The list is under Dashboard → Plugins → Holotype
+  ```
+
+  The latest list is kept in `holotype/report.json` in Jellyfin's data folder, next
+  to the lookup logs, and served to administrators at `GET /Holotype/Report`. Its
+  `entries` are lookup log entries, one per file, with `purpose` `report`. A lookup
+  log entry is written for each file as well.
+
 ## The fingerprint
 
 The fingerprint is the **OpenSubtitles hash**, the one players and subtitle tools
@@ -140,9 +167,10 @@ its matches compare with what the library had, can be assessed:
 
 | Field | |
 | --- | --- |
-| `purpose` | Who asked: the `movie`, `episode` or `series` metadata reader, or the scheduled `task` |
+| `purpose` | Who asked: the `movie`, `episode` or `series` metadata reader, the scheduled `task` that re-checks unidentified items, or the `report` task that identifies every file |
 | `outcome` | `matched`; `notFound` (fingerprinted, unknown to the server); `tooSmall` (under 128 KiB, no fingerprint); `unreadable`; `failed` (fingerprinted, the server could not be asked), with `error` |
 | `cached` | The server's answer was one the plugin kept from a lookup minutes before |
+| `dryRun` | `true` when the answer changed nothing in the library: made in a dry run, or by the task that identifies every file. Absent otherwise |
 | `match` | What the server says the file is, as `GET /api/v1/lookup` answers |
 | `library` | What Jellyfin's library had for the file at that moment: its title, year, provider ids (`imdbId` and all others), and for an episode its series' name and IMDb id and its numbers. Absent when the library has no item for the file yet |
 | `verdict` | For a match: `same` (the library had that identity), `new` (it had none, or not all of it, and nothing contrary), `different` (it had another one). A movie is compared by its IMDb id, an episode by its series' IMDb id and its season and episode numbers |
@@ -180,3 +208,6 @@ It builds the plugin, writes `dist/holotype_<version>.zip` and adds the version,
 the zip's checksum, to `manifest.json`. Commit both: Jellyfin reads them from the
 `main` branch. The build names the same folder wherever the repository is checked
 out, so the same source gives the same zip.
+
+The repository uses SHA-256 commit ids, which the .NET SDK's SourceLink cannot read
+yet, so `Directory.Build.props` turns SourceLink off for every project.

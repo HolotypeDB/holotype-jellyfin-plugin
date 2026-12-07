@@ -25,6 +25,9 @@ public static class LookupPurpose
 
     /// <summary>The scheduled task that re-checks unidentified items.</summary>
     public const string Task = "task";
+
+    /// <summary>The scheduled task that identifies every file, changing nothing.</summary>
+    public const string Report = "report";
 }
 
 /// <summary>How a lookup of one file ended.</summary>
@@ -141,6 +144,14 @@ public sealed class LookupEntry
     /// <summary>Gets or sets how the match compares with the library; see <see cref="LookupVerdict"/>.</summary>
     [JsonPropertyName("verdict")]
     public string? Verdict { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the lookup changed nothing in the library, a match
+    /// included: true in dry run mode and for the task that identifies every
+    /// file; absent otherwise.
+    /// </summary>
+    [JsonPropertyName("dryRun")]
+    public bool? DryRun { get; set; }
 }
 
 /// <summary>
@@ -223,12 +234,18 @@ public sealed class LookupLog
         // ":l" keeps Jellyfin's logger from putting every value in quotes.
         _logger.Log(
             problem ? LogLevel.Warning : LogLevel.Information,
-            "Hash lookup {Outcome:l}: {Path:l} ({Hash:l}, for the {Asker:l}{Cached:l}) | server: {Server:l} | library: {Library:l} | {Verdict:l}",
+            "Hash lookup {Outcome:l}: {Path:l} ({Hash:l}, for the {Asker:l}{Cached:l}{DryRun:l}) | server: {Server:l} | library: {Library:l} | {Verdict:l}",
             entry.Outcome,
             entry.Path,
             hash,
-            entry.Purpose == LookupPurpose.Task ? "scheduled task" : entry.Purpose + " reader",
+            entry.Purpose switch
+            {
+                LookupPurpose.Task => "scheduled task",
+                LookupPurpose.Report => "task that identifies every file",
+                _ => entry.Purpose + " reader",
+            },
             entry.Cached == true ? ", answer from the plugin's cache" : string.Empty,
+            entry.DryRun == true ? ", dry run: nothing changed" : string.Empty,
             DescribeServer(entry),
             DescribeLibrary(entry.Library),
             verdict);

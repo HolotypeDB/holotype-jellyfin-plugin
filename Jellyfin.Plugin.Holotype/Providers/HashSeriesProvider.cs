@@ -50,6 +50,12 @@ public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
                 continue;
             }
 
+            // In dry run mode the first match is recorded, as the lookups were, and not used.
+            if (_lookup.DryRun)
+            {
+                break;
+            }
+
             var series = new Series();
             series.SetProviderId(MetadataProvider.Imdb, match.ImdbId);
             if (_lookup.Configuration.UseServerTitle)

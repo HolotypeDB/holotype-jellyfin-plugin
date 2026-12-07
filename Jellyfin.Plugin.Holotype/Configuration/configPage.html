@@ -5,7 +5,7 @@
     <title>Holotype</title>
 </head>
 <body>
-<div id="HolotypeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+<div id="HolotypeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
     <div data-role="content">
         <div class="content-primary">
             <form id="HolotypeConfigForm">
@@ -21,6 +21,17 @@
                     <label class="inputLabel inputLabelUnfocused" for="ServerUrl">Server URL</label>
                     <input id="ServerUrl" name="ServerUrl" type="url" is="emby-input" placeholder="https://holotype.info" />
                     <div class="fieldDescription">Leave empty to use the public database at https://holotype.info, or give the base URL of a Holotype server of your own, as reachable from the Jellyfin server.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="DryRun" name="DryRun" type="checkbox" is="emby-checkbox" />
+                        <span>Dry run: change nothing in the library</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">
+                        Files are still looked up and every answer is recorded, marked as a dry run, in Jellyfin's log
+                        and the lookup log, but nothing reaches the library: the metadata readers return nothing and
+                        the daily task refreshes no item. Below, the whole library can be checked the same way at once.
+                    </div>
                 </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label">
@@ -59,30 +70,287 @@
                     </button>
                 </div>
             </form>
+
+            <div class="verticalSection" style="margin-top: 3em;">
+                <h2 class="sectionTitle">How the files would be identified</h2>
+                <p>
+                    <em>Identify every file, changing nothing</em> looks every movie and episode file up and lists here
+                    what Holotype says of each next to what the library has. It changes nothing in the library, with dry
+                    run on or off, and runs only when started.
+                </p>
+                <button is="emby-button" type="button" id="HolotypeRunReport" class="raised emby-button">
+                    <span>Identify every file now</span>
+                </button>
+                <div id="HolotypeReportStatus" class="fieldDescription" style="margin: 1em 0;"></div>
+                <div id="HolotypeReportBody" style="display: none;">
+                    <p id="HolotypeReportSummary"></p>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="HolotypeReportFilter">Show</label>
+                        <select is="emby-select" id="HolotypeReportFilter"></select>
+                    </div>
+                    <button is="emby-button" type="button" id="HolotypeReportCsv" class="emby-button">
+                        <span>Download the whole list as CSV</span>
+                    </button>
+                    <div style="overflow-x: auto; margin-top: 1em;">
+                        <table id="HolotypeReportTable" style="width: 100%; border-collapse: collapse; font-size: 90%;">
+                            <thead>
+                                <tr>
+                                    <th style="text-align: left; padding: .3em .5em;">File</th>
+                                    <th style="text-align: left; padding: .3em .5em;">The library has</th>
+                                    <th style="text-align: left; padding: .3em .5em;">Holotype says</th>
+                                    <th style="text-align: left; padding: .3em .5em;">Result</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                    <p id="HolotypeReportMore" class="fieldDescription"></p>
+                </div>
+            </div>
         </div>
     </div>
     <script type="text/javascript">
         (function () {
             var pluginId = '7c1a2f6e-4b0d-4e39-9a53-6c2f8d1b0e47';
+            var reportTaskKey = 'HolotypeIdentifyEveryFile';
+            var shownRows = 500;
             var page = document.querySelector('#HolotypeConfigPage');
+            var report = null;
+            var polling = null;
+
+            // What each kind of result is called, in the order the filter lists them.
+            var results = [
+                ['different', 'Known, different from the library'],
+                ['new', 'Known, new to the library'],
+                ['same', 'Known, as the library has it'],
+                ['notFound', 'Unknown to Holotype'],
+                ['tooSmall', 'Too small to fingerprint'],
+                ['unreadable', 'Could not be read'],
+                ['failed', 'The server could not be asked']
+            ];
+            var resultNames = {};
+            results.forEach(function (r) { resultNames[r[0]] = r[1]; });
+
+            function el(id) { return page.querySelector('#' + id); }
+            function resultOf(entry) { return entry.outcome === 'matched' ? entry.verdict : entry.outcome; }
+            function two(n) { return (n < 10 ? '0' : '') + n; }
+            function year(y) { return y ? ' (' + y + ')' : ''; }
+            function numbers(season, episode, end) {
+                if (season == null && episode == null) { return ''; }
+                var text = ' S' + (season == null ? '?' : two(season)) + 'E' + (episode == null ? '?' : two(episode));
+                return end != null && end !== episode ? text + '-E' + two(end) : text;
+            }
+
+            function describeLibrary(l) {
+                if (!l) { return 'No item for the file yet'; }
+                var isEpisode = l.type === 'episode';
+                var text = l.type + ' "' + (l.name || '') + '"' + year(l.year);
+                if (isEpisode) {
+                    text += (l.seriesName ? ' of "' + l.seriesName + '"' : ' of no series')
+                        + (l.season == null && l.episode == null ? ', no episode number' : numbers(l.season, l.episode, l.episodeEnd));
+                }
+                var id = isEpisode ? l.seriesImdbId : l.imdbId;
+                return text + ', ' + (id || (isEpisode ? 'series without an IMDb id' : 'no IMDb id'));
+            }
+
+            function describeServer(entry) {
+                var m = entry.match;
+                if (entry.outcome === 'matched' && m) {
+                    return m.kind + ' ' + m.imdbId + ' "' + m.title + '"' + year(m.year) + numbers(m.season, m.episode, m.episodeEnd);
+                }
+                if (entry.outcome === 'notFound') { return 'Unknown file'; }
+                if (entry.outcome === 'tooSmall') { return 'Not asked: too small to fingerprint'; }
+                return 'Not asked: ' + (entry.error || entry.outcome);
+            }
+
+            function status(text) { el('HolotypeReportStatus').textContent = text; }
+
+            function cell(row, text) {
+                var td = document.createElement('td');
+                td.textContent = text;
+                td.style.padding = '.3em .5em';
+                td.style.verticalAlign = 'top';
+                td.style.borderTop = '1px solid rgba(128, 128, 128, .3)';
+                row.appendChild(td);
+                return td;
+            }
+
+            function showRows() {
+                var wanted = el('HolotypeReportFilter').value;
+                var entries = report.entries.filter(function (e) { return wanted === 'all' || resultOf(e) === wanted; });
+                var body = el('HolotypeReportTable').querySelector('tbody');
+                body.textContent = '';
+                entries.slice(0, shownRows).forEach(function (e) {
+                    var row = document.createElement('tr');
+                    cell(row, e.path).style.wordBreak = 'break-all';
+                    cell(row, describeLibrary(e.library));
+                    cell(row, describeServer(e));
+                    cell(row, resultNames[resultOf(e)] || resultOf(e));
+                    body.appendChild(row);
+                });
+                el('HolotypeReportMore').textContent = entries.length > shownRows
+                    ? 'The first ' + shownRows + ' of ' + entries.length + ' files are shown; the CSV has all of them.'
+                    : '';
+            }
+
+            function showReport(r) {
+                report = r;
+                report.entries = report.entries || [];
+                var counts = {};
+                report.entries.forEach(function (e) { var k = resultOf(e); counts[k] = (counts[k] || 0) + 1; });
+                var known = (report.outcomes || {}).matched || 0;
+                el('HolotypeReportSummary').textContent =
+                    'Made ' + new Date(report.finished).toLocaleString() + ' with ' + report.server + ': '
+                    + report.entries.length + ' of ' + report.files + ' files looked up'
+                    + (report.complete ? '' : ', stopped before the end') + '. '
+                    + known + ' known to Holotype: ' + (counts.different || 0) + ' different from the library, '
+                    + (counts['new'] || 0) + ' new to it, ' + (counts.same || 0) + ' as the library has them. '
+                    + (counts.notFound || 0) + ' unknown.';
+
+                var filter = el('HolotypeReportFilter');
+                var previous = filter.value;
+                filter.textContent = '';
+                var options = [['all', 'All files', report.entries.length]].concat(
+                    results.filter(function (r) { return counts[r[0]]; }).map(function (r) { return [r[0], r[1], counts[r[0]]]; }));
+                options.forEach(function (o) {
+                    var option = document.createElement('option');
+                    option.value = o[0];
+                    option.textContent = o[1] + ' (' + o[2] + ')';
+                    filter.appendChild(option);
+                });
+                filter.value = options.some(function (o) { return o[0] === previous; }) ? previous : 'all';
+                el('HolotypeReportBody').style.display = '';
+                showRows();
+            }
+
+            function loadReport() {
+                return ApiClient.getJSON(ApiClient.getUrl('Holotype/Report')).then(function (r) {
+                    status('');
+                    showReport(r);
+                }, function (err) {
+                    el('HolotypeReportBody').style.display = 'none';
+                    status(err && err.status === 404
+                        ? 'No list yet: identify every file to make one.'
+                        : 'The list could not be loaded.');
+                });
+            }
+
+            function findTask() {
+                return ApiClient.getScheduledTasks().then(function (tasks) {
+                    return tasks.filter(function (t) { return t.Key === reportTaskKey; })[0];
+                });
+            }
+
+            function stopWatching() {
+                if (polling) { clearInterval(polling); polling = null; }
+            }
+
+            // Shows the task's progress while it runs, then the list it made.
+            function watch(taskId) {
+                stopWatching();
+                var button = el('HolotypeRunReport');
+                function check() {
+                    ApiClient.getScheduledTask(taskId).then(function (task) {
+                        if (task.State === 'Running' || task.State === 'Cancelling') {
+                            button.disabled = true;
+                            status('Looking every file up, changing nothing: ' + Math.round(task.CurrentProgressPercentage || 0) + '%');
+                        } else {
+                            stopWatching();
+                            button.disabled = false;
+                            loadReport();
+                        }
+                    });
+                }
+                check();
+                polling = setInterval(check, 2000);
+            }
+
+            function csv(entries) {
+                function field(v) {
+                    if (v === null || v === undefined) { return ''; }
+                    v = String(v);
+                    return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+                }
+                var columns = [
+                    ['path', function (e) { return e.path; }],
+                    ['result', function (e) { return resultNames[resultOf(e)] || resultOf(e); }],
+                    ['outcome', function (e) { return e.outcome; }],
+                    ['verdict', function (e) { return e.verdict; }],
+                    ['hash', function (e) { return e.hash; }],
+                    ['hashVersion', function (e) { return e.hashVersion; }],
+                    ['holotypeKind', function (e) { return e.match && e.match.kind; }],
+                    ['holotypeImdbId', function (e) { return e.match && e.match.imdbId; }],
+                    ['holotypeTitle', function (e) { return e.match && e.match.title; }],
+                    ['holotypeYear', function (e) { return e.match && e.match.year; }],
+                    ['holotypeSeason', function (e) { return e.match && e.match.season; }],
+                    ['holotypeEpisode', function (e) { return e.match && e.match.episode; }],
+                    ['holotypeEpisodeEnd', function (e) { return e.match && e.match.episodeEnd; }],
+                    ['libraryType', function (e) { return e.library && e.library.type; }],
+                    ['libraryName', function (e) { return e.library && e.library.name; }],
+                    ['libraryYear', function (e) { return e.library && e.library.year; }],
+                    ['libraryImdbId', function (e) { return e.library && e.library.imdbId; }],
+                    ['librarySeries', function (e) { return e.library && e.library.seriesName; }],
+                    ['librarySeriesImdbId', function (e) { return e.library && e.library.seriesImdbId; }],
+                    ['librarySeason', function (e) { return e.library && e.library.season; }],
+                    ['libraryEpisode', function (e) { return e.library && e.library.episode; }],
+                    ['error', function (e) { return e.error; }]
+                ];
+                var lines = [columns.map(function (c) { return c[0]; }).join(',')];
+                entries.forEach(function (e) {
+                    lines.push(columns.map(function (c) { return field(c[1](e)); }).join(','));
+                });
+                return lines.join('\r\n') + '\r\n';
+            }
+
+            el('HolotypeReportFilter').addEventListener('change', showRows);
+
+            el('HolotypeReportCsv').addEventListener('click', function () {
+                // The byte order mark tells spreadsheets the file is UTF-8, for names in any script.
+                var blob = new Blob(['﻿' + csv(report.entries)], { type: 'text/csv;charset=utf-8' });
+                var link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = 'holotype-report.csv';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+            });
+
+            el('HolotypeRunReport').addEventListener('click', function () {
+                findTask().then(function (task) {
+                    if (!task) {
+                        status('The task is not there yet: restart Jellyfin after installing or updating the plugin.');
+                        return;
+                    }
+                    ApiClient.startScheduledTask(task.Id).then(function () { watch(task.Id); });
+                });
+            });
 
             page.addEventListener('pageshow', function () {
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     page.querySelector('#ServerUrl').value = config.ServerUrl || '';
+                    page.querySelector('#DryRun').checked = !!config.DryRun;
                     page.querySelector('#UseServerTitle').checked = !!config.UseServerTitle;
                     page.querySelector('#SeriesProbeFiles').value = config.SeriesProbeFiles;
                     page.querySelector('#RequestTimeoutSeconds').value = config.RequestTimeoutSeconds;
                     page.querySelector('#WriteLookupLog').checked = config.WriteLookupLog !== false;
                     Dashboard.hideLoadingMsg();
                 });
+                loadReport();
+                findTask().then(function (task) {
+                    if (task && task.State !== 'Idle') { watch(task.Id); }
+                });
             });
+
+            page.addEventListener('pagehide', stopWatching);
 
             page.querySelector('#HolotypeConfigForm').addEventListener('submit', function (e) {
                 e.preventDefault();
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     config.ServerUrl = page.querySelector('#ServerUrl').value.trim();
+                    config.DryRun = page.querySelector('#DryRun').checked;
                     config.UseServerTitle = page.querySelector('#UseServerTitle').checked;
                     config.SeriesProbeFiles = parseInt(page.querySelector('#SeriesProbeFiles').value, 10) || 3;
                     config.RequestTimeoutSeconds = parseInt(page.querySelector('#RequestTimeoutSeconds').value, 10) || 15;
