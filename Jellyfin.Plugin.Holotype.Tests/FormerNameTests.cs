@@ -60,7 +60,7 @@ public sealed class FormerNameTests : IDisposable
     {
         var config = NewPlugin().Configuration;
         Assert.Equal(string.Empty, config.ServerUrl);
-        Assert.Equal("https://holotype.info", config.GetServerUrl());
+        Assert.Equal("https://api.holotype.info", config.GetServerUrl());
     }
 
     [Fact]

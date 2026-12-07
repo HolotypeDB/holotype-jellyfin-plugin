@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.Holotype.Configuration;
 public class PluginConfiguration : BasePluginConfiguration
 {
     /// <summary>The public Holotype database, used when no server URL is set.</summary>
-    public const string PublicServerUrl = "https://holotype.info";
+    public const string PublicServerUrl = "https://api.holotype.info";
 
     /// <summary>
     /// Gets or sets the base URL of a Holotype server of one's own, e.g.

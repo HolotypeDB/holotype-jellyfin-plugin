@@ -7,7 +7,7 @@ Identify media files in Jellyfin by **what they are**, not by what they are call
 The plugin computes a fingerprint of each video file from its size and its first and
 last 64 KiB, and asks the [Holotype](https://holotype.info) database what the file
 is, so `clip_a.mkv` in `Untitled Folder` still becomes *Breaking Bad S02E01*. It asks
-the public database at https://holotype.info unless it is given a server of its own.
+the public database at https://api.holotype.info unless it is given a server of its own.
 
 Targets Jellyfin **12.4** (.NET 10).
 
@@ -31,7 +31,7 @@ dotnet build Jellyfin.Plugin.Holotype -c Release
 Copy `Jellyfin.Plugin.Holotype/bin/Release/net10.0/Jellyfin.Plugin.Holotype.dll`
 into a new folder `<jellyfin data dir>/plugins/Holotype/` and restart Jellyfin.
 
-Either way, the plugin asks the public database at https://holotype.info. To ask a
+Either way, the plugin asks the public database at https://api.holotype.info. To ask a
 Holotype server of your own, set its URL under *Dashboard → Plugins → Holotype*.
 
 **From Hash Matcher.** Up to version 1.2 the plugin was called Hash Matcher; 1.3 is

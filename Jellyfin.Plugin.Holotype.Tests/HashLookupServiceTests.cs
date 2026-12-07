@@ -163,7 +163,7 @@ public sealed class HashLookupServiceTests : IDisposable
     {
         _config.ServerUrl = url;
         await Service().LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None);
-        Assert.Equal("https://holotype.info/api/v1/lookup/" + HelloV2, Assert.Single(_handler.Requests));
+        Assert.Equal("https://api.holotype.info/api/v1/lookup/" + HelloV2, Assert.Single(_handler.Requests));
     }
 
     [Theory]

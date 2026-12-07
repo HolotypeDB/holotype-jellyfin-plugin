@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/images/holotype.jpg",
     "versions": [
       {
+        "version": "1.5.0.0",
+        "changelog": "The public Holotype database is now asked at https://api.holotype.info, without a server URL set. A server URL set in the plugin's settings is used as before.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.5.0.0.zip",
+        "checksum": "ceb9f5edba2062c96b2bb47eda0c8229",
+        "timestamp": "2026-12-07T13:45:54Z"
+      },
+      {
         "version": "1.4.1.0",
         "changelog": "The button that downloads the list of every file as CSV, on the plugin's settings page, looks like the page's other buttons: it was white text on light grey.",
         "targetAbi": "12.4.0.0",
