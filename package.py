@@ -7,7 +7,8 @@ the repository,
 
   1. builds the plugin in Release mode,
   2. writes dist/holotype_<version>.zip containing the plugin's DLL,
-  3. adds that version to manifest.json, or refreshes it if already listed.
+  3. adds that version to manifest.json, or refreshes it if already listed,
+     with the plugin's image (images/holotype.jpg) as the catalog's picture.
 
 Version, target ABI and changelog come from build.yaml. Commit the zip and the
 manifest together: the manifest's checksum must match the zip that is served.
@@ -30,6 +31,9 @@ import zipfile
 HERE = pathlib.Path(__file__).resolve().parent
 PROJECT = "Jellyfin.Plugin.Holotype"
 DEFAULT_BASE_URL = "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main"
+# Jellyfin downloads the image once into the plugin's folder, under the URL's file name, and
+# does not fetch it again while that file exists: a new image needs a new file name.
+IMAGE = "images/holotype.jpg"
 
 
 def read_build_yaml():
@@ -84,6 +88,8 @@ def main():
     versions = package.get("versions", [])
     package.clear()
     package.update({k: meta[k] for k in ("guid", "name", "overview", "description", "owner", "category")})
+    if (HERE / IMAGE).is_file():
+        package["imageUrl"] = f"{args.base_url.rstrip('/')}/{IMAGE}"
 
     release = {
         "version": version,

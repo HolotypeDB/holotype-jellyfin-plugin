@@ -6,6 +6,7 @@
     "description": "Matches movies, series and episodes against the Holotype database (https://holotype.info, or a server of your own) using the OpenSubtitles hash of each file (its size and its first and last 64 KiB), so that badly named files are still identified correctly.",
     "owner": "HolotypeDB",
     "category": "Metadata",
+    "imageUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/images/holotype.jpg",
     "versions": [
       {
         "version": "1.4.0.0",

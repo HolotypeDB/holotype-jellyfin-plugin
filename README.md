@@ -1,5 +1,7 @@
 # Holotype for Jellyfin
 
+<p align="center"><img src="images/holotype.jpg" alt="Holotype" width="560"></p>
+
 Identify media files in Jellyfin by **what they are**, not by what they are called.
 
 The plugin computes a fingerprint of each video file from its size and its first and
@@ -208,6 +210,12 @@ It builds the plugin, writes `dist/holotype_<version>.zip` and adds the version,
 the zip's checksum, to `manifest.json`. Commit both: Jellyfin reads them from the
 `main` branch. The build names the same folder wherever the repository is checked
 out, so the same source gives the same zip.
+
+The picture Jellyfin shows for the plugin is `images/holotype.jpg`, rendered from
+`images/holotype.svg` (the label alone is `images/holotype-mark.svg`); its wordmark is
+set in Source Serif 4, converted to outlines. Jellyfin downloads the picture once and
+keeps it under its file name, so a new picture needs a new file name, changed in
+`package.py` as well.
 
 The repository uses SHA-256 commit ids, which the .NET SDK's SourceLink cannot read
 yet, so `Directory.Build.props` turns SourceLink off for every project.
