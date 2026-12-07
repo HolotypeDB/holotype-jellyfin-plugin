@@ -2,7 +2,7 @@
 # Packaging metadata for jprm (https://github.com/oddstr13/jellyfin-plugin-repository-manager)
 name: "Holotype"
 guid: "7c1a2f6e-4b0d-4e39-9a53-6c2f8d1b0e47"
-version: "1.4.0.0"
+version: "1.4.1.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Identify media by file fingerprint instead of file name"
@@ -16,10 +16,6 @@ owner: "HolotypeDB"
 artifacts:
   - "Jellyfin.Plugin.Holotype.dll"
 changelog: >
-  Dry run: a new setting makes the plugin look files up and record what it
-  finds without changing anything in the library. A new scheduled task,
-  Identify every file, changing nothing, looks up every movie and episode
-  file, and the plugin's settings page lists how each one would be
-  identified (what the library has, what Holotype says, and whether they
-  agree), with a filter and a CSV download. Lookups made in a dry run are
-  marked in Jellyfin's log and in the lookup log.
+  The button that downloads the list of every file as CSV, on the plugin's
+  settings page, looks like the page's other buttons: it was white text on
+  light grey.
