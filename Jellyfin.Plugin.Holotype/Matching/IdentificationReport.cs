@@ -57,6 +57,9 @@ public sealed class IdentificationReport
             throw new InvalidOperationException("The server URL in the plugin's settings is not a valid http or https address.");
         }
 
+        // Started by hand to see what the server says now, which may have entries
+        // of another version since it was last asked.
+        lookup.ForgetStoredVersions();
         var report = new IdentificationReport { Started = DateTime.UtcNow, Server = server.ToString(), Files = paths.Count, Complete = true };
         for (var i = 0; i < paths.Count; i++)
         {

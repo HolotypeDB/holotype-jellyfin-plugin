@@ -214,7 +214,8 @@
             }
 
             function loadReport() {
-                return ApiClient.getJSON(ApiClient.getUrl('Holotype/Report')).then(function (r) {
+                // A query of its own each time, so that no browser answers with a list it kept.
+                return ApiClient.getJSON(ApiClient.getUrl('Holotype/Report', { t: Date.now() })).then(function (r) {
                     status('');
                     showReport(r);
                 }, function (err) {
@@ -235,19 +236,36 @@
                 if (polling) { clearInterval(polling); polling = null; }
             }
 
+            function lastRun(task) { return task.LastExecutionResult || {}; }
+
             // Shows the task's progress while it runs, then the list it made.
-            function watch(taskId) {
+            // Started from here, the task may not have begun at the first check
+            // (Jellyfin starts it in the background): until it has run, the list
+            // shown is the one from before, so wait for a run newer than
+            // startedAfter, the end of the run before it, for up to 30 seconds.
+            function watch(taskId, startedAfter) {
                 stopWatching();
                 var button = el('HolotypeRunReport');
+                var waits = 15;
                 function check() {
                     ApiClient.getScheduledTask(taskId).then(function (task) {
+                        var run = lastRun(task);
                         if (task.State === 'Running' || task.State === 'Cancelling') {
+                            startedAfter = undefined;
                             button.disabled = true;
                             status('Looking every file up, changing nothing: ' + Math.round(task.CurrentProgressPercentage || 0) + '%');
+                        } else if (startedAfter !== undefined && run.EndTimeUtc === startedAfter && --waits > 0) {
+                            button.disabled = true;
+                            status('Starting the task…');
                         } else {
                             stopWatching();
                             button.disabled = false;
-                            loadReport();
+                            loadReport().then(function () {
+                                if (run.Status === 'Failed') {
+                                    status('The last run failed' + (run.ErrorMessage ? ': ' + run.ErrorMessage : '')
+                                        + '. The list below, if any, is from an earlier run; Jellyfin\'s log has more.');
+                                }
+                            });
                         }
                     });
                 }
@@ -312,7 +330,8 @@
                         status('The task is not there yet: restart Jellyfin after installing or updating the plugin.');
                         return;
                     }
-                    ApiClient.startScheduledTask(task.Id).then(function () { watch(task.Id); });
+                    var before = lastRun(task).EndTimeUtc || null;
+                    ApiClient.startScheduledTask(task.Id).then(function () { watch(task.Id, before); });
                 });
             });
 

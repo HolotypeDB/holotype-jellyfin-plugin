@@ -162,6 +162,24 @@ public sealed class HashLookupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheReportAsksAgainWhichVersionsTheServerHas()
+    {
+        // Version 4 entries reach the server after it was last asked: the
+        // report, started by hand to see what the server says now, finds them.
+        _handler.Info = """{"storedVersions":[2]}""";
+        var service = Service(_v4, FileHasher.V2);
+        var path = WriteFile("movie.mkv");
+        Assert.Null(await service.LookupFileAsync(path, CancellationToken.None));
+
+        _handler.Info = """{"storedVersions":[4,2]}""";
+        _handler.Responses[_v4Hash + "?v=4"] = """{"hashVersion":4,"kind":"movie","imdbId":"tt0000004"}""";
+        var report = await IdentificationReport.BuildAsync(service, new[] { path }, new Progress<double>(), CancellationToken.None);
+
+        Assert.Equal("tt0000004", Assert.Single(report.Entries).Match?.ImdbId);
+        Assert.Equal(2, _handler.Requests.Count(r => r.EndsWith("/api/v1/info", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task TriesEveryAlgorithmVersionWhenTheServerCannotSayWhatItStores()
     {
         _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";

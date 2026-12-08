@@ -25,6 +25,13 @@ public class ReportController : ControllerBase
     [HttpGet("Report")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult GetReport() =>
-        System.IO.File.Exists(_reports.FilePath) ? PhysicalFile(_reports.FilePath, "application/json") : NotFound();
+    public ActionResult GetReport()
+    {
+        // Not to be kept: a file served with its modification date and no other
+        // rule is one a browser may show again without asking, for longer the
+        // older the report is, and the settings page then shows the list from
+        // before the task ran once more.
+        Response.Headers.CacheControl = "no-store";
+        return System.IO.File.Exists(_reports.FilePath) ? PhysicalFile(_reports.FilePath, "application/json") : NotFound();
+    }
 }

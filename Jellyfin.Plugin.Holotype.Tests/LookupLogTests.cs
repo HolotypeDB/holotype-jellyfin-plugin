@@ -15,6 +15,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Model.Entities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -335,7 +336,7 @@ public sealed class LookupLogTests : IDisposable
 
         // Kept for the settings page, and served to it.
         var store = new ReportStore(LogDir);
-        var controller = new ReportController(store);
+        var controller = new ReportController(store) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         Assert.IsType<NotFoundResult>(controller.GetReport());
         store.Save(report);
         var kept = store.Load()!;
@@ -344,6 +345,8 @@ public sealed class LookupLogTests : IDisposable
         Assert.False(File.Exists(store.FilePath + ".tmp"));
         var served = Assert.IsType<PhysicalFileResult>(controller.GetReport());
         Assert.Equal((store.FilePath, "application/json"), (served.FileName, served.ContentType));
+        // Never kept by the browser, which would show the list from before the next run.
+        Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
     }
 
     [Fact]

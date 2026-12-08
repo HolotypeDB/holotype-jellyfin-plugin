@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/images/holotype.jpg",
     "versions": [
       {
+        "version": "1.7.1.0",
+        "changelog": "\"Identify every file now\" shows the list the run made: the browser could show the previous list again, for hours when it was old, and the page could check the task before Jellyfin had started it. A failed run says so. The run also asks the server again which hash versions it has.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.7.1.0.zip",
+        "checksum": "04d6729cd8299b5a5d4b181b6d485720",
+        "timestamp": "2026-12-08T17:51:11Z"
+      },
+      {
         "version": "1.7.0.0",
         "changelog": "A match now sets only the IMDb id (and an episode's season and episode numbers): the setting to take the title and year from the Holotype server is gone, and titles, years and the rest come from your metadata providers, in your library's language.",
         "targetAbi": "12.4.0.0",

@@ -243,6 +243,9 @@ public class HashLookupService
         }
     }
 
+    /// <summary>Forgets which algorithm versions the server has entries for: the next lookup of a large file asks again.</summary>
+    internal void ForgetStoredVersions() => _storedVersions = null;
+
     internal static bool TryGetBaseUri(string? serverUrl, out Uri baseUri)
     {
         baseUri = null!;
