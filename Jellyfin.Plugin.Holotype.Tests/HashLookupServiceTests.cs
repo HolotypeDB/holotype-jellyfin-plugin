@@ -87,7 +87,7 @@ public sealed class HashLookupServiceTests : IDisposable
         Assert.Equal(2, match.HashVersion);
         // The algorithm version is part of the question; with a single known
         // algorithm nothing else is asked.
-        Assert.Equal("http://hash.test:8080/api/v1/lookup/" + HelloHash + "?v=2", Assert.Single(_handler.Requests));
+        Assert.Equal("http://hash.test:8080/v1/lookup/" + HelloHash + "?v=2", Assert.Single(_handler.Requests));
 
         await service.LookupFileAsync(path, CancellationToken.None);
         Assert.Single(_handler.Requests); // second lookup served from cache
@@ -105,6 +105,27 @@ public sealed class HashLookupServiceTests : IDisposable
         _handler.Fail = true;
         Assert.Null(await service.LookupFileAsync(WriteFile("other.mkv", "different"), CancellationToken.None));
         Assert.Null(await service.LookupFileAsync(Path.Combine(_dir, "missing.mkv"), CancellationToken.None));
+        Assert.DoesNotContain(_handler.Requests, r => r.Contains("/api/", StringComparison.Ordinal)); // a 404 of its own is no reason to ask elsewhere
+    }
+
+    [Fact]
+    public async Task AsksAServerFromBeforeV1UnderApi()
+    {
+        _handler.UnderApiOnly = true;
+        _handler.Info = """{"storedVersions":[4,2]}""";
+        _handler.Responses[HelloV2] = """{"hashVersion":2,"kind":"movie","imdbId":"tt0111161","title":"Some Movie"}""";
+        var service = Service(_v4, FileHasher.V2);
+
+        Assert.Equal("tt0111161", (await service.LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None))?.ImdbId);
+        Assert.Equal(
+            new[] { "http://hash.test:8080/v1/info", "http://hash.test:8080/api/v1/info" },
+            _handler.Requests.Where(r => r.EndsWith("/info", StringComparison.Ordinal)));
+        Assert.Equal(new[] { _v4Hash + "?v=4", HelloV2 }, LookupRequests());
+        Assert.All(_handler.Requests.Skip(1), r => Assert.StartsWith("http://hash.test:8080/api/v1/", r, StringComparison.Ordinal)); // from then on
+
+        _handler.Requests.Clear();
+        Assert.Null(await service.LookupFileAsync(WriteFile("other.mkv", "different"), CancellationToken.None));
+        Assert.All(_handler.Requests, r => Assert.StartsWith("http://hash.test:8080/api/v1/lookup/", r, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -158,7 +179,7 @@ public sealed class HashLookupServiceTests : IDisposable
         Assert.NotNull(await service.LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None));
         Assert.Null(await service.LookupFileAsync(WriteFile("other.mkv", "different"), CancellationToken.None));
         Assert.DoesNotContain(LookupRequests(), r => r.EndsWith("?v=4", StringComparison.Ordinal));
-        Assert.Single(_handler.Requests, r => r.EndsWith("/api/v1/info", StringComparison.Ordinal)); // asked once, then cached
+        Assert.Single(_handler.Requests, r => r.EndsWith("/v1/info", StringComparison.Ordinal)); // asked once, then cached
     }
 
     [Fact]
@@ -176,7 +197,7 @@ public sealed class HashLookupServiceTests : IDisposable
         var report = await IdentificationReport.BuildAsync(service, new[] { path }, new Progress<double>(), CancellationToken.None);
 
         Assert.Equal("tt0000004", Assert.Single(report.Entries).Match?.ImdbId);
-        Assert.Equal(2, _handler.Requests.Count(r => r.EndsWith("/api/v1/info", StringComparison.Ordinal)));
+        Assert.Equal(2, _handler.Requests.Count(r => r.EndsWith("/v1/info", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -252,7 +273,7 @@ public sealed class HashLookupServiceTests : IDisposable
     {
         _config.ServerUrl = url;
         await Service().LookupFileAsync(WriteFile("movie.mkv"), CancellationToken.None);
-        Assert.Equal("https://api.holotype.info/api/v1/lookup/" + HelloV2, Assert.Single(_handler.Requests));
+        Assert.Equal("https://api.holotype.info/v1/lookup/" + HelloV2, Assert.Single(_handler.Requests));
     }
 
     [Theory]
@@ -362,8 +383,11 @@ public sealed class HashLookupServiceTests : IDisposable
 
         public bool Fail { get; set; }
 
-        /// <summary>Gets or sets the body of /api/v1/info; null answers 404.</summary>
+        /// <summary>Gets or sets the body of /v1/info; null answers 404.</summary>
         public string? Info { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the API is under /api/v1/ only, as on a server from before /v1/.</summary>
+        public bool UnderApiOnly { get; set; }
 
         /// <summary>Gets the queries ("?v=3") answered 400, as a server answers a version it does not take.</summary>
         public HashSet<string> Refused { get; } = new();
@@ -374,6 +398,12 @@ public sealed class HashLookupServiceTests : IDisposable
             if (Fail)
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            }
+
+            if (UnderApiOnly && !request.RequestUri.AbsolutePath.StartsWith("/api/", StringComparison.Ordinal))
+            {
+                // A path the server does not have: its 404 is plain text.
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("404 page not found\n") });
             }
 
             if (Refused.Contains(request.RequestUri.Query))
@@ -387,7 +417,7 @@ public sealed class HashLookupServiceTests : IDisposable
             var found = key == "info" ? (json = Info) is not null : Responses.TryGetValue(key, out json);
             return Task.FromResult(found
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json!, Encoding.UTF8, "application/json") }
-                : new HttpResponseMessage(HttpStatusCode.NotFound));
+                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":"not found"}""", Encoding.UTF8, "application/json") });
         }
     }
 }

@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/images/holotype.jpg",
     "versions": [
       {
+        "version": "1.7.2.0",
+        "changelog": "The Holotype server is asked at its new addresses, without /api: for the public database https://api.holotype.info/v1/lookup/… instead of https://api.holotype.info/api/v1/lookup/…. A server of your own from before December 2026 is asked at the old ones, as before.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.7.2.0.zip",
+        "checksum": "1308e58505f2838c15a99bbd25ed00df",
+        "timestamp": "2026-12-11T09:08:40Z"
+      },
+      {
         "version": "1.7.1.0",
         "changelog": "\"Identify every file now\" shows the list the run made: the browser could show the previous list again, for hours when it was old, and the page could check the task before Jellyfin had started it. A failed run says so. The run also asks the server again which hash versions it has.",
         "targetAbi": "12.4.0.0",

@@ -138,9 +138,14 @@ longer computes it since 1.1.
 ## The API it uses
 
 ```
-GET  /api/v1/lookup/{hash}?v={version}  200 match | 404
-GET  /api/v1/info                       algorithms, current version, versions that have entries
+GET  /v1/lookup/{hash}?v={version}  200 match | 404
+GET  /v1/info                       algorithms, current version, versions that have entries
 ```
+
+Below the server URL: `https://api.holotype.info/v1/lookup/…` for the public database.
+A Holotype server from before December 2026 has them under `/api/v1/` only; the
+plugin asks such a server there (1.7.2 and later; earlier versions always ask under
+`/api/v1/`, where every server answers).
 
 ```json
 {
@@ -188,7 +193,7 @@ its matches compare with what the library had, can be assessed:
 | `outcome` | `matched`; `notFound` (fingerprinted, unknown to the server); `tooSmall` (under 128 KiB, no fingerprint); `unreadable`; `failed` (fingerprinted, the server could not be asked), with `error` |
 | `cached` | The server's answer was one the plugin kept from a lookup minutes before |
 | `dryRun` | `true` when the answer changed nothing in the library: made in a dry run, or by the task that identifies every file. Absent otherwise |
-| `match` | What the server says the file is, as `GET /api/v1/lookup` answers |
+| `match` | What the server says the file is, as `GET /v1/lookup` answers |
 | `library` | What Jellyfin's library had for the file at that moment: its title, year, provider ids (`imdbId` and all others), and for an episode its series' name and IMDb id and its numbers. Absent when the library has no item for the file yet |
 | `verdict` | For a match: `same` (the library had that identity), `new` (it had none, or not all of it, and nothing contrary), `different` (it had another one). A movie is compared by its IMDb id, an episode by its series' IMDb id and its season and episode numbers |
 

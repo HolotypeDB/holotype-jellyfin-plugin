@@ -2,7 +2,7 @@
 # Packaging metadata for jprm (https://github.com/oddstr13/jellyfin-plugin-repository-manager)
 name: "Holotype"
 guid: "7c1a2f6e-4b0d-4e39-9a53-6c2f8d1b0e47"
-version: "1.7.1.0"
+version: "1.7.2.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Identify media by file fingerprint instead of file name"
@@ -16,7 +16,7 @@ owner: "HolotypeDB"
 artifacts:
   - "Jellyfin.Plugin.Holotype.dll"
 changelog: >
-  "Identify every file now" shows the list the run made: the browser could
-  show the previous list again, for hours when it was old, and the page
-  could check the task before Jellyfin had started it. A failed run says
-  so. The run also asks the server again which hash versions it has.
+  The Holotype server is asked at its new addresses, without /api: for
+  the public database https://api.holotype.info/v1/lookup/… instead of
+  https://api.holotype.info/api/v1/lookup/…. A server of your own from
+  before December 2026 is asked at the old ones, as before.
