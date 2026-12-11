@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/images/holotype.jpg",
     "versions": [
       {
+        "version": "1.8.0.0",
+        "changelog": "Movies and series that Jellyfin already identified are now compared with what Holotype has for their files, and left as they are: when Holotype has them as something else (another IMDb id, or a TMDb id other than TMDb's entry for Holotype's IMDb id), they are listed under Dashboard → Plugins → Holotype, now also in the dashboard's menu, and Jellyfin's activity says so. Use Holotype's identifies an item as Identify does, its episodes included; Keep Jellyfin's leaves it, and it is not raised again unless either side changes. Items Jellyfin could not identify are identified by TMDb's entry for the matched IMDb id, as Identify would.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.8.0.0.zip",
+        "checksum": "612eeffeebeea51e8bd5951cc2af71f7",
+        "timestamp": "2026-12-11T17:49:20Z"
+      },
+      {
         "version": "1.7.2.0",
         "changelog": "The Holotype server is asked at its new addresses, without /api: for the public database https://api.holotype.info/v1/lookup/… instead of https://api.holotype.info/api/v1/lookup/…, which no longer answers. A server of your own needs updating too.",
         "targetAbi": "12.4.0.0",

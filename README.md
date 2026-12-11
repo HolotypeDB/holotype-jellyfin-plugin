@@ -52,14 +52,19 @@ default, daily, if its schedule had been changed.
 - **Movie:** fingerprint of the file → IMDb id.
 - **Series:** fingerprints of the first few episode files in the folder → IMDb id of
   the series.
+- Movies and series are identified this way only when Jellyfin has not identified
+  them: when they have no IMDb, TMDb or TVDB id. One that has is never changed by the
+  plugin on its own; it is compared with what Holotype has, and listed for you to
+  decide on when they differ (see [Identified differently](#identified-differently)).
 - **Episode:** fingerprint of the file → season and episode number. When the file
   name did not already carry those numbers, the plugin refreshes the episode once
   more as soon as the first refresh has been saved, because Jellyfin builds its
   provider query before readers run.
-- A daily scheduled task, *Match unidentified items by hash*, re-checks movies and
-  series without an IMDb id and episodes without a number. This covers files the
-  database learned about after they were scanned, and libraries that existed before
-  the plugin was installed.
+- A daily scheduled task, *Match unidentified items by hash, compare the identified
+  ones*, identifies movies and series without an IMDb, TMDb or TVDB id and episodes
+  without a number, and compares the identified movies and series with Holotype. This
+  covers files the database learned about after they were scanned, and libraries that
+  existed before the plugin was installed.
 
 Notes:
 
@@ -73,6 +78,44 @@ Notes:
 - Only the fingerprint is sent to the server, never the file's name, path or
   contents.
 
+## Identified differently
+
+Jellyfin may have identified a movie or series otherwise than Holotype has its files:
+by a search for the folder's name, say, which found another show with a similar title.
+The plugin does not overwrite that on its own. It lists the item at the top of its
+page (*Dashboard → Plugins → Holotype*, also in the dashboard's menu) for you to decide.
+
+- **What counts.** The item's IMDb id is not the one Holotype has, or its TMDb id is not
+  the entry TMDb has for Holotype's IMDb id. Jellyfin's TMDb provider looks an item up
+  by its TMDb id first, so a TMDb id from a title search wins over the right IMDb id. An
+  id missing on either side counts for nothing, and TVDB ids are not compared.
+- **Asking TMDb.** Which entry has an IMDb id is asked of TMDb through Jellyfin's own
+  TMDb provider, the way *Identify* searches by IMDb id: no title search, so no guess.
+  Answers are kept for a month (that TMDb has none, for a day) in `holotype/tmdb.json`
+  in Jellyfin's data folder.
+- **When.** The daily task compares each identified movie and series, and the metadata
+  readers compare an item when they run for it. An item is compared again when its ids
+  change, or after a month. *Compare the movies and series Jellyfin identified* in the
+  plugin's settings turns this off.
+- **Once.** Each difference is listed once, with both sides' ids, names and years and
+  the file that matched. The daily task adds an entry to Jellyfin's activity
+  (*Dashboard → Activity*) for those found since its last run, by it or by the metadata
+  readers: *Holotype: 2 movies or series are identified differently from Holotype*.
+- **Use Holotype's** identifies the item as *Identify* does with TMDb's entry for
+  Holotype's IMDb id: it gets those ids in place of all it had, and is refreshed with
+  its metadata and images replaced and nothing of the old identity kept. For a series
+  this carries on to every season and episode, which are looked up again as episodes
+  of that series. When TMDb has no entry for the IMDb id, the item gets the IMDb id
+  alone, and the providers search by Holotype's title and year. *Use Holotype's for
+  all to decide on* does this for every item still to decide on.
+- **Keep Jellyfin's** leaves the item as it is. It is not raised again unless either
+  side changes: you identify it otherwise, or Holotype's answer changes. *Decide again*
+  puts it back on the list.
+
+The list is kept in `holotype/differences.json` in Jellyfin's data folder, and served
+to administrators at `GET /Holotype/Differences`; the buttons post to
+`/Holotype/Differences/{itemId}/Apply`, `/Keep` and `/Reopen`.
+
 ## Dry run, and how every file would be identified
 
 To see what the plugin would do before it touches the library:
@@ -81,7 +124,9 @@ To see what the plugin would do before it touches the library:
   Files are still fingerprinted and looked up during scans and by the daily task, and
   every answer is recorded in Jellyfin's log and the lookup log, marked as a dry run,
   but nothing reaches the library: the metadata readers return nothing, no episode is
-  refreshed a second time, and the daily task applies no match.
+  refreshed a second time, and the daily task applies no match. Movies and series
+  identified differently are still listed, and the buttons there still work: a click
+  is a decision of your own.
 - **Identify every file, changing nothing.** A scheduled task (under *Dashboard →
   Scheduled tasks → Library*, or the *Identify every file now* button on the plugin's
   settings page) looks every movie and episode file of the library up, with dry run on
@@ -186,7 +231,7 @@ its matches compare with what the library had, can be assessed:
 
 | Field | |
 | --- | --- |
-| `purpose` | Who asked: the `movie`, `episode` or `series` metadata reader, the scheduled `task` that re-checks unidentified items, or the `report` task that identifies every file |
+| `purpose` | Who asked: the `movie`, `episode` or `series` metadata reader, the scheduled `task` that identifies unidentified items, its `check` of an identified movie or series against Holotype, or the `report` task that identifies every file |
 | `outcome` | `matched`; `notFound` (fingerprinted, unknown to the server); `tooSmall` (under 128 KiB, no fingerprint); `unreadable`; `failed` (fingerprinted, the server could not be asked), with `error` |
 | `cached` | The server's answer was one the plugin kept from a lookup minutes before |
 | `dryRun` | `true` when the answer changed nothing in the library: made in a dry run, or by the task that identifies every file. Absent otherwise |

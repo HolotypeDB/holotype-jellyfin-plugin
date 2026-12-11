@@ -13,5 +13,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<HashLookupService>();
         serviceCollection.AddSingleton<MatchRefresher>();
         serviceCollection.AddSingleton<ReportStore>();
+        serviceCollection.AddSingleton<TmdbLookup>();
+        serviceCollection.AddSingleton<DifferenceStore>();
+        serviceCollection.AddSingleton<DifferenceChecker>();
     }
 }

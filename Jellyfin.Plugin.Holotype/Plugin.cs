@@ -60,10 +60,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public IEnumerable<PluginPageInfo> GetPages()
     {
+        // In the dashboard's menu too, to get to the movies and series to decide on in a click.
         yield return new PluginPageInfo
         {
             Name = Name,
             EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.html",
+            EnableInMainMenu = true,
+            MenuSection = "server",
+            MenuIcon = "fingerprint",
         };
     }
 }

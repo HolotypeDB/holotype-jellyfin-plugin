@@ -5,7 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Holotype.Matching;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 
@@ -15,6 +17,11 @@ namespace Jellyfin.Plugin.Holotype.Providers;
 /// Identifies a series folder through the hashes of the episode files in it:
 /// the first file known to the server gives the series' IMDb id, and nothing
 /// else; the internet providers supply its title, year and the rest.
+/// <para>
+/// Only for a series Jellyfin has not identified: one with an IMDb, TMDb or TVDB
+/// id is left as it is and only compared with the match, which records any
+/// difference for the user to decide on.
+/// </para>
 /// </summary>
 public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
 {
@@ -24,10 +31,19 @@ public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
     };
 
     private readonly HashLookupService _lookup;
+    private readonly Func<string, BaseItem?> _findItem;
+    private readonly DifferenceChecker? _checker;
 
-    public HashSeriesProvider(HashLookupService lookup)
+    public HashSeriesProvider(HashLookupService lookup, ILibraryManager libraryManager, DifferenceChecker checker)
+        : this(lookup, path => libraryManager.FindByPath(path, true), checker)
+    {
+    }
+
+    internal HashSeriesProvider(HashLookupService lookup, Func<string, BaseItem?>? findItem = null, DifferenceChecker? checker = null)
     {
         _lookup = lookup;
+        _findItem = findItem ?? (_ => null);
+        _checker = checker;
     }
 
     public string Name => Plugin.ProviderName;
@@ -49,6 +65,16 @@ public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
             if (match is null || match.Kind != HashMatch.KindEpisode)
             {
                 continue;
+            }
+
+            if (_findItem(info.Path) is { } known && Identity.IsIdentified(known))
+            {
+                if (_checker is not null && _checker.IsDue(known))
+                {
+                    await _checker.CheckAsync(known, match, file, cancellationToken).ConfigureAwait(false);
+                }
+
+                break;
             }
 
             // In dry run mode the first match is recorded, as the lookups were, and not used.

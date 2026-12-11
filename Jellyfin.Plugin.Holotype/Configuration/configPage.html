@@ -8,6 +8,45 @@
 <div id="HolotypeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
     <div data-role="content">
         <div class="content-primary">
+            <div class="verticalSection" style="margin-bottom: 3em;">
+                <h2 class="sectionTitle">Identified differently</h2>
+                <p>
+                    Movies and series that Jellyfin identified otherwise than Holotype has their files. Nothing is changed
+                    until you decide. <em>Use Holotype's</em> identifies the item as Jellyfin's Identify does, with TMDb's entry
+                    for Holotype's IMDb id: its metadata and images are replaced, for a series its episodes' too.
+                    <em>Keep Jellyfin's</em> leaves it as it is, and it is not raised again unless either side changes.
+                </p>
+                <p class="fieldDescription">
+                    The daily task <em>Match unidentified items by hash, compare the identified ones</em> and the metadata
+                    readers find them, and the task's run adds an entry to Jellyfin's activity when new ones were found.
+                </p>
+                <p id="HolotypeDifferencesSummary"></p>
+                <div id="HolotypeDifferencesBody" style="display: none;">
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="HolotypeDifferencesFilter">Show</label>
+                        <select is="emby-select" id="HolotypeDifferencesFilter"></select>
+                    </div>
+                    <button is="emby-button" type="button" id="HolotypeApplyAll" class="raised emby-button">
+                        <span>Use Holotype's for all to decide on</span>
+                    </button>
+                    <div id="HolotypeDifferencesStatus" class="fieldDescription" style="margin: 1em 0;"></div>
+                    <div style="overflow-x: auto;">
+                        <table id="HolotypeDifferencesTable" style="width: 100%; border-collapse: collapse; font-size: 90%;">
+                            <thead>
+                                <tr>
+                                    <th style="text-align: left; padding: .3em .5em;">Item</th>
+                                    <th style="text-align: left; padding: .3em .5em;">Jellyfin has</th>
+                                    <th style="text-align: left; padding: .3em .5em;">Holotype found</th>
+                                    <th style="text-align: left; padding: .3em .5em;">Found</th>
+                                    <th style="text-align: left; padding: .3em .5em;"></th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
             <form id="HolotypeConfigForm">
                 <div class="verticalSection">
                     <h2 class="sectionTitle">Holotype</h2>
@@ -31,6 +70,18 @@
                         Files are still looked up and every answer is recorded, marked as a dry run, in Jellyfin's log
                         and the lookup log, but nothing reaches the library: the metadata readers return nothing and
                         the daily task refreshes no item. Below, the whole library can be checked the same way at once.
+                    </div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="CheckIdentified" name="CheckIdentified" type="checkbox" is="emby-checkbox" />
+                        <span>Compare the movies and series Jellyfin identified</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">
+                        Movies and series with an IMDb, TMDb or TVDB id are never changed by the plugin on its own. With this
+                        on, the daily task and the metadata readers compare them with what Holotype has, asking TMDb through
+                        Jellyfin which entry has Holotype's IMDb id, and list those identified differently above, to decide on.
+                        Each is compared again when its ids change, or after a month.
                     </div>
                 </div>
                 <div class="inputContainer">
@@ -310,6 +361,188 @@
                 return lines.join('\r\n') + '\r\n';
             }
 
+            // The movies and series identified differently, and the decisions about them.
+            var differences = [];
+            var differenceStatuses = [
+                ['review', 'To decide on'],
+                ['kept', 'Kept as Jellyfin has them'],
+                ['applied', 'Identified as Holotype has them']
+            ];
+
+            function differencesStatus(text) { el('HolotypeDifferencesStatus').textContent = text; }
+
+            function link(text, url, external) {
+                var a = document.createElement('a');
+                a.className = 'button-link';
+                a.href = url;
+                a.textContent = text;
+                if (external) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+                return a;
+            }
+
+            function imdbLink(id) { return link('IMDb ' + id, 'https://www.imdb.com/title/' + encodeURIComponent(id) + '/', true); }
+
+            function tmdbLink(kind, id) {
+                return link('TMDb ' + id, 'https://www.themoviedb.org/' + (kind === 'series' ? 'tv' : 'movie') + '/' + encodeURIComponent(id), true);
+            }
+
+            // Adds a line of text and links to a cell.
+            function line(parent, parts, small) {
+                var div = document.createElement('div');
+                if (small) { div.className = 'fieldDescription'; }
+                parts.forEach(function (part) {
+                    div.appendChild(typeof part === 'string' ? document.createTextNode(part) : part);
+                });
+                parent.appendChild(div);
+                return div;
+            }
+
+            function fileName(path) { return (path || '').split(/[\\/]/).pop(); }
+
+            function act(itemId, action) {
+                return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Holotype/Differences/' + itemId + '/' + action) });
+            }
+
+            function button(text, onClick) {
+                // Not createElement('button', { is: … }): the web client's polyfill takes a string there.
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'raised emby-button';
+                b.style.margin = '0 .5em .5em 0';
+                var span = document.createElement('span');
+                span.textContent = text;
+                b.appendChild(span);
+                b.addEventListener('click', onClick);
+                return b;
+            }
+
+            function decide(d, action, doing) {
+                differencesStatus(doing + ' "' + (d.name || fileName(d.path)) + '"…');
+                act(d.itemId, action).then(function () {
+                    differencesStatus(action === 'Apply'
+                        ? '"' + (d.name || fileName(d.path)) + '" is queued for refreshing as Holotype has it; Jellyfin\'s refresh may take a moment.'
+                        : '');
+                    loadDifferences();
+                }, function () {
+                    differencesStatus('That did not work: the item may no longer be in the library. Jellyfin\'s log has more.');
+                    loadDifferences();
+                });
+            }
+
+            function showDifferences() {
+                var counts = { review: 0, kept: 0, applied: 0 };
+                differences.forEach(function (d) { counts[d.status] = (counts[d.status] || 0) + 1; });
+                el('HolotypeDifferencesSummary').textContent = differences.length === 0
+                    ? 'No movie or series is identified differently from Holotype so far.'
+                    : counts.review + ' to decide on, ' + counts.kept + ' kept as Jellyfin has them, '
+                        + counts.applied + ' identified as Holotype has them.';
+                el('HolotypeDifferencesBody').style.display = differences.length === 0 ? 'none' : '';
+
+                var filter = el('HolotypeDifferencesFilter');
+                var previous = filter.value;
+                filter.textContent = '';
+                differenceStatuses.concat([['all', 'All']]).forEach(function (s) {
+                    var option = document.createElement('option');
+                    option.value = s[0];
+                    option.textContent = s[1] + ' (' + (s[0] === 'all' ? differences.length : counts[s[0]]) + ')';
+                    filter.appendChild(option);
+                });
+                filter.value = previous || (counts.review > 0 ? 'review' : 'all');
+
+                var wanted = filter.value;
+                el('HolotypeApplyAll').style.display = wanted === 'review' && counts.review > 1 ? '' : 'none';
+                var body = el('HolotypeDifferencesTable').querySelector('tbody');
+                body.textContent = '';
+                var shown = differences.filter(function (d) { return wanted === 'all' || d.status === wanted; });
+                if (shown.length === 0) {
+                    var empty = document.createElement('tr');
+                    cell(empty, 'None.').colSpan = 5;
+                    body.appendChild(empty);
+                }
+
+                shown.forEach(function (d) {
+                    var row = document.createElement('tr');
+                    var lib = d.library || {};
+                    var holo = d.holotype || {};
+
+                    var item = cell(row, '');
+                    line(item, [link((d.name || fileName(d.path)) + year(d.year), '#/details?id=' + d.itemId + '&serverId=' + ApiClient.serverId())]);
+                    line(item, [d.kind === 'series' ? 'Series' : 'Movie']);
+                    line(item, [d.path || ''], true).style.wordBreak = 'break-all';
+
+                    var has = cell(row, '');
+                    if (lib.tmdbId) {
+                        line(has, [lib.tmdbName ? lib.tmdbName + year(lib.tmdbYear) : 'An entry TMDb could not name']);
+                        line(has, [tmdbLink(d.kind, lib.tmdbId)]);
+                    }
+                    if (lib.imdbId) { line(has, [imdbLink(lib.imdbId)]); }
+                    if (lib.tvdbId) { line(has, ['TVDB ' + lib.tvdbId]); }
+
+                    var found = cell(row, '');
+                    line(found, [(holo.title || 'Untitled') + year(holo.year)]);
+                    line(found, [imdbLink(holo.imdbId)]);
+                    if (holo.tmdbId) {
+                        line(found, [tmdbLink(d.kind, holo.tmdbId), holo.tmdbName ? ', ' + holo.tmdbName + year(holo.tmdbYear) : '']);
+                    } else {
+                        line(found, ['TMDb has no entry for this IMDb id'], true);
+                    }
+                    if (holo.file) { line(found, ['By the file ' + fileName(holo.file)], true).style.wordBreak = 'break-all'; }
+
+                    var when = cell(row, new Date(d.found).toLocaleDateString());
+                    if (d.decided) { line(when, ['decided ' + new Date(d.decided).toLocaleDateString()], true); }
+
+                    var actions = cell(row, '');
+                    if (d.status === 'review' || d.status === 'kept') {
+                        actions.appendChild(button('Use Holotype\'s', function () { decide(d, 'Apply', 'Identifying'); }));
+                    }
+                    if (d.status === 'review') {
+                        actions.appendChild(button('Keep Jellyfin\'s', function () { decide(d, 'Keep', 'Keeping'); }));
+                    }
+                    if (d.status === 'applied') {
+                        actions.appendChild(button('Use Holotype\'s again', function () { decide(d, 'Apply', 'Identifying'); }));
+                    }
+                    if (d.status !== 'review') {
+                        actions.appendChild(button('Decide again', function () { decide(d, 'Reopen', 'Reopening'); }));
+                    }
+
+                    body.appendChild(row);
+                });
+            }
+
+            function loadDifferences() {
+                // A query of its own each time, so that no browser answers with a list it kept.
+                return ApiClient.getJSON(ApiClient.getUrl('Holotype/Differences', { t: Date.now() })).then(function (list) {
+                    differences = list || [];
+                    showDifferences();
+                }, function () {
+                    el('HolotypeDifferencesSummary').textContent = 'The list of movies and series identified differently could not be loaded.';
+                });
+            }
+
+            el('HolotypeDifferencesFilter').addEventListener('change', showDifferences);
+
+            el('HolotypeApplyAll').addEventListener('click', function () {
+                var waiting = differences.filter(function (d) { return d.status === 'review'; });
+                if (!waiting.length || !window.confirm('Identify all ' + waiting.length + ' as Holotype has them? Their metadata and images are replaced.')) {
+                    return;
+                }
+                var applyAll = el('HolotypeApplyAll');
+                applyAll.disabled = true;
+                var done = 0;
+                var failed = 0;
+                (function next() {
+                    if (done + failed === waiting.length) {
+                        applyAll.disabled = false;
+                        differencesStatus(done + ' queued for refreshing as Holotype has them'
+                            + (failed ? ', ' + failed + ' could not be: they may no longer be in the library' : '') + '.');
+                        loadDifferences();
+                        return;
+                    }
+                    differencesStatus('Identifying as Holotype has them: ' + (done + failed + 1) + ' of ' + waiting.length + '…');
+                    act(waiting[done + failed].itemId, 'Apply').then(function () { done++; next(); }, function () { failed++; next(); });
+                })();
+            });
+
             el('HolotypeReportFilter').addEventListener('change', showRows);
 
             el('HolotypeReportCsv').addEventListener('click', function () {
@@ -340,12 +573,14 @@
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     page.querySelector('#ServerUrl').value = config.ServerUrl || '';
                     page.querySelector('#DryRun').checked = !!config.DryRun;
+                    page.querySelector('#CheckIdentified').checked = config.CheckIdentified !== false;
                     page.querySelector('#SeriesProbeFiles').value = config.SeriesProbeFiles;
                     page.querySelector('#RequestTimeoutSeconds').value = config.RequestTimeoutSeconds;
                     page.querySelector('#WriteLookupLog').checked = config.WriteLookupLog !== false;
                     Dashboard.hideLoadingMsg();
                 });
                 loadReport();
+                loadDifferences();
                 findTask().then(function (task) {
                     if (task && task.State !== 'Idle') { watch(task.Id); }
                 });
@@ -359,6 +594,7 @@
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     config.ServerUrl = page.querySelector('#ServerUrl').value.trim();
                     config.DryRun = page.querySelector('#DryRun').checked;
+                    config.CheckIdentified = page.querySelector('#CheckIdentified').checked;
                     config.SeriesProbeFiles = parseInt(page.querySelector('#SeriesProbeFiles').value, 10) || 3;
                     config.RequestTimeoutSeconds = parseInt(page.querySelector('#RequestTimeoutSeconds').value, 10) || 15;
                     config.WriteLookupLog = page.querySelector('#WriteLookupLog').checked;

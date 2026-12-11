@@ -28,6 +28,9 @@ public static class LookupPurpose
 
     /// <summary>The scheduled task that identifies every file, changing nothing.</summary>
     public const string Report = "report";
+
+    /// <summary>A comparison of a movie or series Jellyfin identified with what Holotype has, changing nothing.</summary>
+    public const string Check = "check";
 }
 
 /// <summary>How a lookup of one file ended.</summary>
@@ -242,6 +245,7 @@ public sealed class LookupLog
             {
                 LookupPurpose.Task => "scheduled task",
                 LookupPurpose.Report => "task that identifies every file",
+                LookupPurpose.Check => "comparison with what Jellyfin identified",
                 _ => entry.Purpose + " reader",
             },
             entry.Cached == true ? ", answer from the plugin's cache" : string.Empty,

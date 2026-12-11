@@ -1,7 +1,10 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Holotype.Matching;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 
@@ -12,14 +15,28 @@ namespace Jellyfin.Plugin.Holotype.Providers;
 /// local metadata provider it runs before the internet providers, which then
 /// look the movie up by that id instead of searching by file name, and supply
 /// its title, year and the rest in the library's language.
+/// <para>
+/// Only for a movie Jellyfin has not identified: one with an IMDb, TMDb or TVDB
+/// id is left as it is and only compared with the match, which records any
+/// difference for the user to decide on.
+/// </para>
 /// </summary>
 public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
 {
     private readonly HashLookupService _lookup;
+    private readonly Func<string, BaseItem?> _findItem;
+    private readonly DifferenceChecker? _checker;
 
-    public HashMovieProvider(HashLookupService lookup)
+    public HashMovieProvider(HashLookupService lookup, ILibraryManager libraryManager, DifferenceChecker checker)
+        : this(lookup, path => libraryManager.FindByPath(path, false), checker)
+    {
+    }
+
+    internal HashMovieProvider(HashLookupService lookup, Func<string, BaseItem?>? findItem = null, DifferenceChecker? checker = null)
     {
         _lookup = lookup;
+        _findItem = findItem ?? (_ => null);
+        _checker = checker;
     }
 
     public string Name => Plugin.ProviderName;
@@ -37,15 +54,30 @@ public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
         }
 
         var match = await _lookup.LookupFileAsync(info.Path, cancellationToken, purpose: LookupPurpose.Movie).ConfigureAwait(false);
-        // In dry run mode the match is only recorded, as the lookup was.
-        if (match is null || match.Kind != HashMatch.KindMovie || _lookup.DryRun)
+        if (match is null || match.Kind != HashMatch.KindMovie)
         {
             return result;
         }
 
-        var movie = new Movie();
-        movie.SetProviderId(MetadataProvider.Imdb, match.ImdbId);
-        result.Item = movie;
+        if (_findItem(info.Path) is { } movie && Identity.IsIdentified(movie))
+        {
+            if (_checker is not null && _checker.IsDue(movie))
+            {
+                await _checker.CheckAsync(movie, match, info.Path, cancellationToken).ConfigureAwait(false);
+            }
+
+            return result;
+        }
+
+        // In dry run mode the match is only recorded, as the lookup was.
+        if (_lookup.DryRun)
+        {
+            return result;
+        }
+
+        var found = new Movie();
+        found.SetProviderId(MetadataProvider.Imdb, match.ImdbId);
+        result.Item = found;
         result.HasMetadata = true;
         return result;
     }

@@ -349,6 +349,65 @@ public sealed class HashLookupServiceTests : IDisposable
         Assert.True((await new HashEpisodeProvider(Service(), null).GetMetadata(Info(new Episode { Path = WriteFile("e.mkv") }), null!, CancellationToken.None)).HasMetadata);
     }
 
+    // Compares with a TMDb that has no entry for anything, so that only IMDb ids are compared.
+    private (DifferenceChecker Checker, DifferenceStore Store) Comparison()
+    {
+        var store = new DifferenceStore(Path.Combine(_dir, "differences.json"), () => DateTime.UtcNow, NullLogger.Instance);
+        var tmdb = new TmdbLookup(Path.Combine(_dir, "tmdb.json"), (_, _, _) => Task.FromResult(Enumerable.Empty<MediaBrowser.Model.Providers.RemoteSearchResult>()), () => DateTime.UtcNow, NullLogger.Instance);
+        return (new DifferenceChecker(tmdb, store, () => _config, NullLogger.Instance), store);
+    }
+
+    [Fact]
+    public async Task MovieProviderLeavesAnIdentifiedMovieAndComparesIt()
+    {
+        _handler.Responses[HelloV2] = """{"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994}""";
+        var (checker, store) = Comparison();
+        var path = WriteFile("m.mkv");
+        var library = new Movie { Id = Guid.NewGuid(), Name = "Another Movie", Path = path };
+        library.SetProviderId(MetadataProvider.Tmdb, "12");
+        library.SetProviderId(MetadataProvider.Imdb, "tt0000001");
+        var provider = new HashMovieProvider(Service(), p => p == path ? library : null, checker);
+
+        var result = await provider.GetMetadata(Info(new Movie { Path = path }), null!, CancellationToken.None);
+        Assert.False(result.HasMetadata);
+        var difference = Assert.Single(store.List());
+        Assert.Equal((library.Id, "tt0000001", "tt0111161", path), (difference.ItemId, difference.Library.ImdbId, difference.Holotype.ImdbId, difference.Holotype.File));
+
+        // Not identified: the match is used, as before.
+        library.ProviderIds.Clear();
+        result = await provider.GetMetadata(Info(new Movie { Path = path }), null!, CancellationToken.None);
+        Assert.Equal("tt0111161", result.Item.GetProviderId(MetadataProvider.Imdb));
+
+        // Compared in dry run mode too, which changes nothing either way.
+        _config.DryRun = true;
+        library.SetProviderId(MetadataProvider.Imdb, "tt0000002");
+        Assert.False((await provider.GetMetadata(Info(new Movie { Path = path }), null!, CancellationToken.None)).HasMetadata);
+        Assert.Equal("tt0000002", Assert.Single(store.List()).Library.ImdbId);
+    }
+
+    [Fact]
+    public async Task SeriesProviderLeavesAnIdentifiedSeriesAndComparesIt()
+    {
+        WriteFile("Show/s01e02.mkv");
+        _handler.Responses[HelloV2] = """{"kind":"episode","imdbId":"tt0903747","title":"Some Show","year":2008,"season":1,"episode":2}""";
+        var (checker, store) = Comparison();
+        var folder = Path.Combine(_dir, "Show");
+        var library = new Series { Id = Guid.NewGuid(), Name = "Some Show", Path = folder };
+        library.SetProviderId(MetadataProvider.Tvdb, "81189");
+        var provider = new HashSeriesProvider(Service(), p => p == folder ? library : null, checker);
+
+        // Only a TVDB id: identified, and nothing to compare it by.
+        var result = await provider.GetMetadata(Info(new Series { Path = folder }), null!, CancellationToken.None);
+        Assert.False(result.HasMetadata);
+        Assert.Empty(store.List());
+        Assert.False(checker.IsDue(library));
+
+        library.SetProviderId(MetadataProvider.Imdb, "tt0000001");
+        result = await provider.GetMetadata(Info(new Series { Path = folder }), null!, CancellationToken.None);
+        Assert.False(result.HasMetadata);
+        Assert.Equal(Path.Combine(folder, "s01e02.mkv"), Assert.Single(store.List()).Holotype.File);
+    }
+
     private sealed class FakeFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
