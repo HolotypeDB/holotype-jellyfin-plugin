@@ -10,67 +10,11 @@
     "versions": [
       {
         "version": "1.7.2.0",
-        "changelog": "The Holotype server is asked at its new addresses, without /api: for the public database https://api.holotype.info/v1/lookup/… instead of https://api.holotype.info/api/v1/lookup/…. A server of your own from before December 2026 is asked at the old ones, as before.",
+        "changelog": "The Holotype server is asked at its new addresses, without /api: for the public database https://api.holotype.info/v1/lookup/… instead of https://api.holotype.info/api/v1/lookup/…, which no longer answers. A server of your own needs updating too.",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.7.2.0.zip",
-        "checksum": "1308e58505f2838c15a99bbd25ed00df",
-        "timestamp": "2026-12-11T09:08:40Z"
-      },
-      {
-        "version": "1.7.1.0",
-        "changelog": "\"Identify every file now\" shows the list the run made: the browser could show the previous list again, for hours when it was old, and the page could check the task before Jellyfin had started it. A failed run says so. The run also asks the server again which hash versions it has.",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.7.1.0.zip",
-        "checksum": "04d6729cd8299b5a5d4b181b6d485720",
-        "timestamp": "2026-12-08T17:51:11Z"
-      },
-      {
-        "version": "1.7.0.0",
-        "changelog": "A match now sets only the IMDb id (and an episode's season and episode numbers): the setting to take the title and year from the Holotype server is gone, and titles, years and the rest come from your metadata providers, in your library's language.",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.7.0.0.zip",
-        "checksum": "e577ed38a6a1e4bcd77b5cbfe61d0e8b",
-        "timestamp": "2026-12-07T17:55:13Z"
-      },
-      {
-        "version": "1.6.0.0",
-        "changelog": "A file of over 50 MiB that the OpenSubtitles hash does not identify is looked up once more by the SHA-1 of its first MiB (hash version 3), which some of the database's entries have. A match the server has no title for leaves the item's name alone, even with the server's titles in use. A server that does not have version 3 yet finds nothing by it, without an error.",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.6.0.0.zip",
-        "checksum": "c2a8dc9bc12c1a4d6ce7a67225445190",
-        "timestamp": "2026-12-07T17:02:52Z"
-      },
-      {
-        "version": "1.5.0.0",
-        "changelog": "The public Holotype database is now asked at https://api.holotype.info, without a server URL set. A server URL set in the plugin's settings is used as before.",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.5.0.0.zip",
-        "checksum": "ceb9f5edba2062c96b2bb47eda0c8229",
-        "timestamp": "2026-12-07T13:45:54Z"
-      },
-      {
-        "version": "1.4.1.0",
-        "changelog": "The button that downloads the list of every file as CSV, on the plugin's settings page, looks like the page's other buttons: it was white text on light grey.",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.4.1.0.zip",
-        "checksum": "223949c947bb45573fdf36b62739647e",
-        "timestamp": "2026-12-07T11:45:15Z"
-      },
-      {
-        "version": "1.4.0.0",
-        "changelog": "Dry run: a new setting makes the plugin look files up and record what it finds without changing anything in the library. A new scheduled task, Identify every file, changing nothing, looks up every movie and episode file, and the plugin's settings page lists how each one would be identified (what the library has, what Holotype says, and whether they agree), with a filter and a CSV download. Lookups made in a dry run are marked in Jellyfin's log and in the lookup log.",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.4.0.0.zip",
-        "checksum": "7a9e96e25b49b86f13829b062c96b4ca",
-        "timestamp": "2026-12-07T10:25:56Z"
-      },
-      {
-        "version": "1.3.0.0",
-        "changelog": "Hash Matcher is now called Holotype. Without a server URL set, files are looked up in the public Holotype database at https://holotype.info. The settings and lookup logs of Hash Matcher are kept (the logs move to holotype/ in Jellyfin's data folder). Jellyfin knows metadata readers by name: check under each library's Metadata readers that Holotype is enabled and where Hash Matcher was in the order.",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.3.0.0.zip",
-        "checksum": "1c131f337f8f1289783ebb5e78f2ef04",
-        "timestamp": "2026-12-07T09:44:23Z"
+        "checksum": "dd5c396ef4dd937517db92573571a263",
+        "timestamp": "2026-12-11T09:18:11Z"
       }
     ]
   }

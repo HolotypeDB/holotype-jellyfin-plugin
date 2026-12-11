@@ -143,9 +143,6 @@ GET  /v1/info                       algorithms, current version, versions that h
 ```
 
 Below the server URL: `https://api.holotype.info/v1/lookup/…` for the public database.
-A Holotype server from before December 2026 has them under `/api/v1/` only; the
-plugin asks such a server there (1.7.2 and later; earlier versions always ask under
-`/api/v1/`, where every server answers).
 
 ```json
 {

@@ -39,7 +39,6 @@ public class HashLookupService
     private readonly ConcurrentDictionary<(string Path, int Version), (long Size, DateTime Modified, string Hash)> _hashes = new();
     private readonly ConcurrentDictionary<(int Version, string Hash), (DateTime Expires, HashMatch? Match)> _matches = new();
     private (DateTime Expires, Uri Server, HashSet<int> Versions)? _storedVersions;
-    private Uri? _serverUnderApi;
 
     public HashLookupService(IHttpClientFactory httpClientFactory, ILogger<HashLookupService> logger, ILibraryManager libraryManager, LookupLog lookupLog)
         : this(
@@ -225,9 +224,8 @@ public class HashLookupService
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120)));
-            using var response = await GetAsync(baseUri, "info", timeout.Token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var info = await response.Content.ReadFromJsonAsync<ServerInfo>(timeout.Token).ConfigureAwait(false);
+            var client = _httpClientFactory.CreateClient(NamedClient.Default);
+            var info = await client.GetFromJsonAsync<ServerInfo>(new Uri(baseUri, "v1/info"), timeout.Token).ConfigureAwait(false);
             if (info?.StoredVersions is null)
             {
                 return null;
@@ -298,7 +296,12 @@ public class HashLookupService
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120)));
 
-        using var response = await GetAsync(baseUri, "lookup/" + hash + "?v=" + algorithm.Version.ToString(CultureInfo.InvariantCulture), timeout.Token)
+        var client = _httpClientFactory.CreateClient(NamedClient.Default);
+        using var response = await client
+            .GetAsync(
+                new Uri(baseUri, "v1/lookup/" + hash + "?v=" + algorithm.Version.ToString(CultureInfo.InvariantCulture)),
+                HttpCompletionOption.ResponseHeadersRead,
+                timeout.Token)
             .ConfigureAwait(false);
 
         // 400: the server does not take fingerprints of this version, as one
@@ -316,35 +319,6 @@ public class HashLookupService
         }
 
         return match;
-    }
-
-    /// <summary>
-    /// Asks the server for a path of its API, which is under v1/. A server from
-    /// before December 2026 has it under api/v1/ only, where every server has it
-    /// too: such a server is asked again there, and from then on.
-    /// </summary>
-    private async Task<HttpResponseMessage> GetAsync(Uri baseUri, string path, CancellationToken cancellationToken)
-    {
-        var client = _httpClientFactory.CreateClient(NamedClient.Default);
-        if (_serverUnderApi != baseUri)
-        {
-            var response = await client.GetAsync(new Uri(baseUri, "v1/" + path), HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-
-            // The server's own 404s, for a hash it does not know, are JSON; one
-            // for a path it does not have is not.
-            if (response.StatusCode != HttpStatusCode.NotFound || response.Content.Headers.ContentType?.MediaType == "application/json")
-            {
-                return response;
-            }
-
-            response.Dispose();
-            _serverUnderApi = baseUri;
-            _logger.LogInformation("{Server} answers under api/v1/ only: it is a Holotype server from before December 2026", baseUri);
-        }
-
-        return await client.GetAsync(new Uri(baseUri, "api/v1/" + path), HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
     }
 
     private sealed class ServerInfo

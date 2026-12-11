@@ -18,5 +18,5 @@ artifacts:
 changelog: >
   The Holotype server is asked at its new addresses, without /api: for
   the public database https://api.holotype.info/v1/lookup/… instead of
-  https://api.holotype.info/api/v1/lookup/…. A server of your own from
-  before December 2026 is asked at the old ones, as before.
+  https://api.holotype.info/api/v1/lookup/…, which no longer answers. A
+  server of your own needs updating too.
