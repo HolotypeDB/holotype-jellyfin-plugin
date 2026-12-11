@@ -1,7 +1,10 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Holotype.Matching;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 
@@ -11,16 +14,27 @@ namespace Jellyfin.Plugin.Holotype.Providers;
 /// Supplies season and episode numbers from the file hash. The series itself
 /// is identified by <see cref="HashSeriesProvider"/>; the IMDb id stored on the
 /// server belongs to the series and is therefore not put on the episode.
+/// An episode that is locked in Jellyfin, or whose season or series is, is
+/// left alone: not even looked up.
 /// </summary>
 public class HashEpisodeProvider : ILocalMetadataProvider<Episode>, IHasOrder
 {
     private readonly HashLookupService _lookup;
     private readonly MatchRefresher? _refresher;
+    private readonly Func<string, BaseItem?> _findItem;
+    private readonly Func<Guid, BaseItem?> _findById;
 
-    public HashEpisodeProvider(HashLookupService lookup, MatchRefresher? refresher)
+    public HashEpisodeProvider(HashLookupService lookup, MatchRefresher? refresher, ILibraryManager libraryManager)
+        : this(lookup, refresher, path => libraryManager.FindByPath(path, false), libraryManager.GetItemById)
+    {
+    }
+
+    internal HashEpisodeProvider(HashLookupService lookup, MatchRefresher? refresher, Func<string, BaseItem?>? findItem = null, Func<Guid, BaseItem?>? findById = null)
     {
         _lookup = lookup;
         _refresher = refresher;
+        _findItem = findItem ?? (_ => null);
+        _findById = findById ?? (_ => null);
     }
 
     public string Name => Plugin.ProviderName;
@@ -31,6 +45,11 @@ public class HashEpisodeProvider : ILocalMetadataProvider<Episode>, IHasOrder
     {
         var result = new MetadataResult<Episode>();
         if (info.VideoType != VideoType.VideoFile || info.IsPlaceHolder || string.IsNullOrEmpty(info.Path))
+        {
+            return result;
+        }
+
+        if (_findItem(info.Path) is { } episode && Identity.IsLocked(episode, _findById))
         {
             return result;
         }

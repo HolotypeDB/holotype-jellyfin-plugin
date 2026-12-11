@@ -43,7 +43,7 @@ public class DifferenceChecker
     public bool Enabled => _config().CheckIdentified;
 
     /// <summary>Gets a value indicating whether an item is to be compared now: it never was, its ids changed, or a month has passed.</summary>
-    public bool IsDue(BaseItem item) => Enabled && _store.IsDue(item.Id, Identity.Signature(item), Every);
+    public bool IsDue(BaseItem item) => Enabled && !item.IsLocked && _store.IsDue(item.Id, Identity.Signature(item), Every);
 
     /// <summary>Notes that an item was compared and Holotype knows none of its files.</summary>
     public void Unknown(BaseItem item) => _store.MarkChecked(item.Id, Identity.Signature(item));
@@ -62,6 +62,13 @@ public class DifferenceChecker
         var kind = ItemKind.Of(item);
         if (kind is null)
         {
+            return false;
+        }
+
+        // Locked in Jellyfin: left alone, and no longer listed.
+        if (item.IsLocked)
+        {
+            _store.Forget(item.Id);
             return false;
         }
 

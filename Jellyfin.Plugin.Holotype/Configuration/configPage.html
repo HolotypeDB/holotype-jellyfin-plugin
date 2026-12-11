@@ -19,6 +19,8 @@
                 <p class="fieldDescription">
                     The daily task <em>Match unidentified items by hash, compare the identified ones</em> and the metadata
                     readers find them, and the task's run adds an entry to Jellyfin's activity when new ones were found.
+                    Items locked in Jellyfin, and the episodes of a locked series, are left alone: never looked up,
+                    compared, listed or changed, not even by <em>Use Holotype's</em>.
                 </p>
                 <p id="HolotypeDifferencesSummary"></p>
                 <div id="HolotypeDifferencesBody" style="display: none;">
@@ -81,7 +83,7 @@
                         Movies and series with an IMDb, TMDb or TVDB id are never changed by the plugin on its own. With this
                         on, the daily task and the metadata readers compare them with what Holotype has, asking TMDb through
                         Jellyfin which entry has Holotype's IMDb id, and list those identified differently above, to decide on.
-                        Each is compared again when its ids change, or after a month.
+                        Each is compared again when its ids change, or after a month. Locked items are left alone.
                     </div>
                 </div>
                 <div class="inputContainer">
@@ -423,8 +425,10 @@
                         ? '"' + (d.name || fileName(d.path)) + '" is queued for refreshing as Holotype has it; Jellyfin\'s refresh may take a moment.'
                         : '');
                     loadDifferences();
-                }, function () {
-                    differencesStatus('That did not work: the item may no longer be in the library. Jellyfin\'s log has more.');
+                }, function (response) {
+                    differencesStatus(response && response.status === 409
+                        ? '"' + (d.name || fileName(d.path)) + '" is locked in Jellyfin, so it is left as it is, and no longer listed.'
+                        : 'That did not work: the item may no longer be in the library. Jellyfin\'s log has more.');
                     loadDifferences();
                 });
             }
@@ -529,17 +533,25 @@
                 var applyAll = el('HolotypeApplyAll');
                 applyAll.disabled = true;
                 var done = 0;
+                var locked = 0;
                 var failed = 0;
                 (function next() {
-                    if (done + failed === waiting.length) {
+                    var tried = done + locked + failed;
+                    if (tried === waiting.length) {
                         applyAll.disabled = false;
                         differencesStatus(done + ' queued for refreshing as Holotype has them'
+                            + (locked ? ', ' + locked + ' left as they are: locked in Jellyfin' : '')
                             + (failed ? ', ' + failed + ' could not be: they may no longer be in the library' : '') + '.');
                         loadDifferences();
                         return;
                     }
-                    differencesStatus('Identifying as Holotype has them: ' + (done + failed + 1) + ' of ' + waiting.length + '…');
-                    act(waiting[done + failed].itemId, 'Apply').then(function () { done++; next(); }, function () { failed++; next(); });
+                    differencesStatus('Identifying as Holotype has them: ' + (tried + 1) + ' of ' + waiting.length + '…');
+                    act(waiting[tried].itemId, 'Apply').then(
+                        function () { done++; next(); },
+                        function (response) {
+                            if (response && response.status === 409) { locked++; } else { failed++; }
+                            next();
+                        });
                 })();
             });
 

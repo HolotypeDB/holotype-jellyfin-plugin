@@ -59,6 +59,7 @@ public sealed class MatchRefresher : IDisposable
     public void FollowUpIfNumbersDiffer(string path, HashMatch match)
     {
         if (_libraryManager.FindByPath(path, false) is not Episode episode
+            || Identity.IsLocked(episode, _libraryManager.GetItemById)
             || (episode.ParentIndexNumber == match.Season && episode.IndexNumber == match.Episode)
             || RecentlyRefreshed(episode.Id))
         {
@@ -74,10 +75,10 @@ public sealed class MatchRefresher : IDisposable
     }
 
     /// <summary>Stores the matched numbers on an episode and queues a full refresh of it.</summary>
-    /// <returns>False when the episode was already refreshed for a match recently.</returns>
+    /// <returns>False when the episode was already refreshed for a match recently, or is locked; see <see cref="Identity.IsLocked"/>.</returns>
     public bool ApplyAndRefresh(Episode episode, HashMatch match)
     {
-        if (!MarkRefreshed(episode.Id))
+        if (Identity.IsLocked(episode, _libraryManager.GetItemById) || !MarkRefreshed(episode.Id))
         {
             return false;
         }
@@ -110,16 +111,24 @@ public sealed class MatchRefresher : IDisposable
     /// <param name="choice">What it is; see <see cref="Identity.Choice"/>.</param>
     /// <param name="byUser">Asked for by the user, rather than by the plugin on its own: done whenever asked, and first.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>False when the plugin identified the item recently and leaves it for now.</returns>
+    /// <returns>
+    /// False when the item is locked in Jellyfin, which the plugin never changes, even when asked;
+    /// or when the plugin identified it recently and leaves it for now.
+    /// </returns>
     public async Task<bool> IdentifyAsync(BaseItem item, RemoteSearchResult choice, bool byUser, CancellationToken cancellationToken)
     {
+        // The instance the library keeps, which the refresh reads, rather than a copy of it.
+        var target = _libraryManager.GetItemById(item.Id) ?? item;
+        if (target.IsLocked)
+        {
+            _logger.LogInformation("{Path} is locked in Jellyfin: left as it is", target.Path);
+            return false;
+        }
+
         if (!MarkRefreshed(item.Id) && !byUser)
         {
             return false;
         }
-
-        // The instance the library keeps, which the refresh reads, rather than a copy of it.
-        var target = _libraryManager.GetItemById(item.Id) ?? item;
         target.ProviderIds = Identity.IdsOf(choice);
         await target.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
 

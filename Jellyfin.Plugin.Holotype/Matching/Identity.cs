@@ -47,6 +47,28 @@ internal static class Identity
         => Id(item, MetadataProvider.Imdb) is not null || Id(item, MetadataProvider.Tmdb) is not null || Id(item, MetadataProvider.Tvdb) is not null;
 
     /// <summary>
+    /// Gets a value indicating whether the plugin leaves the item alone: it is
+    /// locked in Jellyfin (the metadata editor's "Lock this item to prevent
+    /// future changes"), or it is an episode of a locked season or series. Such
+    /// an item is not looked up, compared, listed or changed.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <param name="findById">Finds an item of the library by its id, for an episode's season and series.</param>
+    internal static bool IsLocked(BaseItem item, Func<Guid, BaseItem?> findById)
+    {
+        if (item.IsLocked)
+        {
+            return true;
+        }
+
+        return item is MediaBrowser.Controller.Entities.TV.Episode episode
+            && (IsLockedItem(episode.SeasonId, findById) || IsLockedItem(episode.SeriesId, findById));
+    }
+
+    private static bool IsLockedItem(Guid id, Func<Guid, BaseItem?> findById)
+        => !id.Equals(Guid.Empty) && findById(id)?.IsLocked == true;
+
+    /// <summary>
     /// Gets a value indicating whether an item is identified differently from a
     /// match: its IMDb id is another, or its TMDb id is not the one TMDb has for
     /// the match's IMDb id. An id missing on either side is no difference.

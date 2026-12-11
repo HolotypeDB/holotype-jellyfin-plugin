@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Holotype.Configuration;
 using Jellyfin.Plugin.Holotype.Matching;
 using Jellyfin.Plugin.Holotype.ScheduledTasks;
 using MediaBrowser.Common.Api;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Providers;
@@ -366,6 +367,51 @@ public sealed class DifferencesTests : IDisposable
     {
         _config.CheckIdentified = false;
         Assert.False(Checker(Store()).IsDue(Show(RightImdb, WrongTmdb)));
+    }
+
+    [Fact]
+    public async Task LeavesALockedItemAloneAndUnlisted()
+    {
+        var store = Store();
+        var checker = Checker(store);
+        var show = Show(RightImdb, WrongTmdb);
+        Assert.True(await checker.CheckAsync(show, Match(), "/tv/Не родись красивой HD/e05.avi", CancellationToken.None));
+        Assert.Single(DifferencesController.Listed(store.List(), id => id == show.Id ? show : null));
+
+        // Locked in Jellyfin since: not listed, not compared, and forgotten when it would be.
+        show.IsLocked = true;
+        Assert.Empty(DifferencesController.Listed(store.List(), id => id == show.Id ? show : null));
+        Assert.False(await checker.CheckAsync(show, Match(), "/tv/Не родись красивой HD/e05.avi", CancellationToken.None));
+        var never = Show(RightImdb, WrongTmdb);
+        Assert.True(checker.IsDue(never));
+        never.IsLocked = true;
+        Assert.False(checker.IsDue(never));
+        Assert.Empty(store.List());
+        Assert.True(store.IsDue(show.Id, Identity.Signature(show), TimeSpan.FromDays(30)));
+    }
+
+    [Fact]
+    public void AnEpisodeOfALockedSeasonOrSeriesIsLeftAloneToo()
+    {
+        var series = Show(RightImdb, RightTmdb);
+        var season = new Season { Id = Guid.NewGuid() };
+        var episode = new Episode { Id = Guid.NewGuid(), SeriesId = series.Id, SeasonId = season.Id };
+        var items = new Dictionary<Guid, BaseItem> { [series.Id] = series, [season.Id] = season };
+        BaseItem? Find(Guid id) => items.GetValueOrDefault(id);
+
+        Assert.False(Identity.IsLocked(episode, Find));
+        season.IsLocked = true;
+        Assert.True(Identity.IsLocked(episode, Find));
+        season.IsLocked = false;
+        series.IsLocked = true;
+        Assert.True(Identity.IsLocked(episode, Find));
+        Assert.True(Identity.IsLocked(series, Find));
+        series.IsLocked = false;
+        episode.IsLocked = true;
+        Assert.True(Identity.IsLocked(episode, Find));
+
+        // An episode not yet in the library has no season or series to look at.
+        Assert.False(Identity.IsLocked(new Episode(), _ => throw new InvalidOperationException()));
     }
 
     [Fact]

@@ -18,7 +18,8 @@ namespace Jellyfin.Plugin.Holotype.Providers;
 /// <para>
 /// Only for a movie Jellyfin has not identified: one with an IMDb, TMDb or TVDB
 /// id is left as it is and only compared with the match, which records any
-/// difference for the user to decide on.
+/// difference for the user to decide on. A movie locked in Jellyfin is left
+/// alone: not even looked up. Jellyfin runs local providers for locked items too.
 /// </para>
 /// </summary>
 public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
@@ -53,13 +54,19 @@ public class HashMovieProvider : ILocalMetadataProvider<Movie>, IHasOrder
             return result;
         }
 
+        var movie = _findItem(info.Path);
+        if (movie?.IsLocked == true)
+        {
+            return result;
+        }
+
         var match = await _lookup.LookupFileAsync(info.Path, cancellationToken, purpose: LookupPurpose.Movie).ConfigureAwait(false);
         if (match is null || match.Kind != HashMatch.KindMovie)
         {
             return result;
         }
 
-        if (_findItem(info.Path) is { } movie && Identity.IsIdentified(movie))
+        if (movie is not null && Identity.IsIdentified(movie))
         {
             if (_checker is not null && _checker.IsDue(movie))
             {

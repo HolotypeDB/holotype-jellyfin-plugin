@@ -122,7 +122,7 @@ public class MatchUnidentifiedTask : IScheduledTask
         {
             cancellationToken.ThrowIfCancellationRequested();
             var item = candidates[i];
-            if (!string.IsNullOrEmpty(item.Path) && !item.IsLocked)
+            if (!string.IsNullOrEmpty(item.Path) && !Identity.IsLocked(item, _libraryManager.GetItemById))
             {
                 if (item is Episode episode)
                 {
@@ -158,7 +158,8 @@ public class MatchUnidentifiedTask : IScheduledTask
             progress.Report(100.0 * (i + 1) / candidates.Count);
         }
 
-        _checker.Store.KeepOnly(moviesAndSeries.Select(m => m.Id).ToHashSet());
+        // Locked items are left alone, and no longer listed.
+        _checker.Store.KeepOnly(moviesAndSeries.Where(m => !m.IsLocked).Select(m => m.Id).ToHashSet());
         _checker.Store.Flush();
 
         var toDecide = _checker.Store.List().Count(d => d.Status == DifferenceStatus.Review);

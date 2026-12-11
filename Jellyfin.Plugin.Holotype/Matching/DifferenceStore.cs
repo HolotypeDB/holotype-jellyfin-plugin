@@ -279,6 +279,19 @@ public class DifferenceStore
         }
     }
 
+    /// <summary>Forgets an item: its difference, whatever was decided, and when it was compared.</summary>
+    public void Forget(Guid itemId)
+    {
+        lock (_gate)
+        {
+            var contents = Load();
+            if (contents.Differences.RemoveAll(d => d.ItemId == itemId) > 0 | contents.Checked.Remove(itemId))
+            {
+                Save();
+            }
+        }
+    }
+
     /// <summary>Forgets the items no longer in the library: their differences and when they were compared.</summary>
     public void KeepOnly(IReadOnlySet<Guid> itemIds)
     {

@@ -2,7 +2,7 @@
 # Packaging metadata for jprm (https://github.com/oddstr13/jellyfin-plugin-repository-manager)
 name: "Holotype"
 guid: "7c1a2f6e-4b0d-4e39-9a53-6c2f8d1b0e47"
-version: "1.8.0.0"
+version: "1.8.1.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Identify media by file fingerprint instead of file name"
@@ -16,12 +16,9 @@ owner: "HolotypeDB"
 artifacts:
   - "Jellyfin.Plugin.Holotype.dll"
 changelog: >
-  Movies and series that Jellyfin already identified are now compared with
-  what Holotype has for their files, and left as they are: when Holotype has
-  them as something else (another IMDb id, or a TMDb id other than TMDb's
-  entry for Holotype's IMDb id), they are listed under Dashboard → Plugins →
-  Holotype, now also in the dashboard's menu, and Jellyfin's activity says
-  so. Use Holotype's identifies an item as Identify does, its episodes
-  included; Keep Jellyfin's leaves it, and it is not raised again unless
-  either side changes. Items Jellyfin could not identify are identified by
-  TMDb's entry for the matched IMDb id, as Identify would.
+  Items locked in Jellyfin, and the episodes of a locked season or series,
+  are left alone: their files are not looked up, and they are not compared,
+  listed or changed. Before, the metadata readers, which Jellyfin runs for
+  locked items too, could give a locked movie or series Holotype's IMDb id,
+  and Use Holotype's changed a locked item's ids and removed its images
+  while its metadata stayed as it was.

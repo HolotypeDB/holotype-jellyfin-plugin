@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/images/holotype.jpg",
     "versions": [
       {
+        "version": "1.8.1.0",
+        "changelog": "Items locked in Jellyfin, and the episodes of a locked season or series, are left alone: their files are not looked up, and they are not compared, listed or changed. Before, the metadata readers, which Jellyfin runs for locked items too, could give a locked movie or series Holotype's IMDb id, and Use Holotype's changed a locked item's ids and removed its images while its metadata stayed as it was.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/HolotypeDB/holotype-jellyfin-plugin/main/dist/holotype_1.8.1.0.zip",
+        "checksum": "706d88f2a6698b6672d6e2118d6d8563",
+        "timestamp": "2026-12-11T18:04:35Z"
+      },
+      {
         "version": "1.8.0.0",
         "changelog": "Movies and series that Jellyfin already identified are now compared with what Holotype has for their files, and left as they are: when Holotype has them as something else (another IMDb id, or a TMDb id other than TMDb's entry for Holotype's IMDb id), they are listed under Dashboard → Plugins → Holotype, now also in the dashboard's menu, and Jellyfin's activity says so. Use Holotype's identifies an item as Identify does, its episodes included; Keep Jellyfin's leaves it, and it is not raised again unless either side changes. Items Jellyfin could not identify are identified by TMDb's entry for the matched IMDb id, as Identify would.",
         "targetAbi": "12.4.0.0",

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Holotype.Matching;
 using MediaBrowser.Common.Api;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -39,7 +40,7 @@ public class DifferencesController : ControllerBase
     {
         // Not to be kept by the browser: the list changes with every decision.
         Response.Headers.CacheControl = "no-store";
-        return Ok(Ordered(_store.List()));
+        return Ok(Listed(_store.List(), _libraryManager.GetItemById));
     }
 
     /// <summary>
@@ -49,9 +50,11 @@ public class DifferencesController : ControllerBase
     /// <param name="itemId">The movie or series.</param>
     /// <response code="204">The item has Holotype's ids and is queued for refreshing.</response>
     /// <response code="404">No difference is kept for the item, or the item is no longer in the library.</response>
+    /// <response code="409">The item is locked in Jellyfin: left as it is, and no longer listed.</response>
     [HttpPost("{itemId}/Apply")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> Apply([FromRoute] Guid itemId)
     {
         var difference = _store.Get(itemId);
@@ -63,7 +66,13 @@ public class DifferencesController : ControllerBase
 
         var holotype = difference.Holotype;
         var tmdb = holotype.TmdbId is null ? null : new TmdbEntry { Id = holotype.TmdbId, Name = holotype.TmdbName, Year = holotype.TmdbYear };
-        await _refresher.IdentifyAsync(item, Identity.Choice(holotype.ImdbId, tmdb, holotype.Title, holotype.Year), byUser: true, HttpContext.RequestAborted).ConfigureAwait(false);
+        if (item.IsLocked
+            || !await _refresher.IdentifyAsync(item, Identity.Choice(holotype.ImdbId, tmdb, holotype.Title, holotype.Year), byUser: true, HttpContext.RequestAborted).ConfigureAwait(false))
+        {
+            _store.Forget(itemId);
+            return Conflict();
+        }
+
         _store.Decide(itemId, DifferenceStatus.Applied);
         return NoContent();
     }
@@ -87,6 +96,10 @@ public class DifferencesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult Reopen([FromRoute] Guid itemId)
         => _store.Decide(itemId, DifferenceStatus.Review) ? NoContent() : NotFound();
+
+    /// <summary>The differences to show: not those of items locked in Jellyfin since they were found, which are left alone.</summary>
+    internal static List<Difference> Listed(IEnumerable<Difference> differences, Func<Guid, BaseItem?> findById)
+        => Ordered(differences.Where(d => findById(d.ItemId)?.IsLocked != true));
 
     internal static List<Difference> Ordered(IEnumerable<Difference> differences)
         => differences

@@ -408,6 +408,43 @@ public sealed class HashLookupServiceTests : IDisposable
         Assert.Equal(Path.Combine(folder, "s01e02.mkv"), Assert.Single(store.List()).Holotype.File);
     }
 
+    [Fact]
+    public async Task ReadersLeaveLockedItemsAloneWithoutLookingThemUp()
+    {
+        _handler.Responses[HelloV2] = """{"kind":"movie","imdbId":"tt0111161","title":"Some Movie","year":1994}""";
+        var (checker, store) = Comparison();
+        var moviePath = WriteFile("m.mkv");
+        var movie = new Movie { Id = Guid.NewGuid(), Name = "Another Movie", Path = moviePath, IsLocked = true };
+        movie.SetProviderId(MetadataProvider.Imdb, "tt0000001");
+        var movies = new HashMovieProvider(Service(), p => p == moviePath ? movie : null, checker);
+        Assert.False((await movies.GetMetadata(Info(new Movie { Path = moviePath }), null!, CancellationToken.None)).HasMetadata);
+
+        // Not identified, and locked: not given the match either.
+        movie.ProviderIds.Clear();
+        Assert.False((await movies.GetMetadata(Info(new Movie { Path = moviePath }), null!, CancellationToken.None)).HasMetadata);
+
+        WriteFile("Show/s01e02.mkv");
+        var folder = Path.Combine(_dir, "Show");
+        var series = new Series { Id = Guid.NewGuid(), Name = "Some Show", Path = folder, IsLocked = true };
+        var shows = new HashSeriesProvider(Service(), p => p == folder ? series : null, checker);
+        Assert.False((await shows.GetMetadata(Info(new Series { Path = folder }), null!, CancellationToken.None)).HasMetadata);
+
+        // An episode of a locked series, though not locked itself.
+        var episodePath = WriteFile("Show/s01e03.mkv");
+        var episode = new Episode { Id = Guid.NewGuid(), Path = episodePath, SeriesId = series.Id };
+        var episodes = new HashEpisodeProvider(Service(), null, p => p == episodePath ? episode : null, id => id == series.Id ? series : null);
+        Assert.False((await episodes.GetMetadata(Info(new Episode { Path = episodePath }), null!, CancellationToken.None)).HasMetadata);
+
+        Assert.Empty(_handler.Requests);
+        Assert.Empty(store.List());
+
+        // Unlocked: looked up and numbered as before.
+        series.IsLocked = false;
+        _handler.Responses[HelloV2] = """{"kind":"episode","imdbId":"tt0903747","title":"Some Show","season":1,"episode":3}""";
+        Assert.True((await episodes.GetMetadata(Info(new Episode { Path = episodePath }), null!, CancellationToken.None)).HasMetadata);
+        Assert.NotEmpty(_handler.Requests);
+    }
+
     private sealed class FakeFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);

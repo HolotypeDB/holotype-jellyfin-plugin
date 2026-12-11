@@ -58,6 +58,13 @@ public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
             return result;
         }
 
+        // Locked in Jellyfin: left alone, not even looked up. Jellyfin runs local providers for locked items too.
+        var known = _findItem(info.Path);
+        if (known?.IsLocked == true)
+        {
+            return result;
+        }
+
         var probes = Math.Clamp(_lookup.Configuration.SeriesProbeFiles, 1, 20);
         foreach (var file in FindEpisodeFiles(info.Path).Take(probes))
         {
@@ -67,7 +74,7 @@ public class HashSeriesProvider : ILocalMetadataProvider<Series>, IHasOrder
                 continue;
             }
 
-            if (_findItem(info.Path) is { } known && Identity.IsIdentified(known))
+            if (known is not null && Identity.IsIdentified(known))
             {
                 if (_checker is not null && _checker.IsDue(known))
                 {

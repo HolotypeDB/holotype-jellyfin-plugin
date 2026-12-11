@@ -74,6 +74,10 @@ Notes:
 - Jellyfin uses only the first metadata reader that returns something. The plugin
   sorts after NFO, so an existing `.nfo` file takes precedence; change the order under
   the library's *Metadata readers* if you prefer otherwise.
+- Items locked in Jellyfin (*Lock this item to prevent future changes* in the metadata
+  editor), and the episodes of a locked season or series, are left alone: their files
+  are not looked up, and they are not compared, listed or changed, not even when you
+  ask. Jellyfin runs metadata readers for locked items too, so the plugin checks.
 - If the server is unreachable, lookups are simply skipped; scans are not blocked.
 - Only the fingerprint is sent to the server, never the file's name, path or
   contents.
@@ -96,7 +100,8 @@ page (*Dashboard → Plugins → Holotype*, also in the dashboard's menu) for yo
 - **When.** The daily task compares each identified movie and series, and the metadata
   readers compare an item when they run for it. An item is compared again when its ids
   change, or after a month. *Compare the movies and series Jellyfin identified* in the
-  plugin's settings turns this off.
+  plugin's settings turns this off. Locked items are never compared, and one locked
+  after it was listed drops off the list.
 - **Once.** Each difference is listed once, with both sides' ids, names and years and
   the file that matched. The daily task adds an entry to Jellyfin's activity
   (*Dashboard → Activity*) for those found since its last run, by it or by the metadata
